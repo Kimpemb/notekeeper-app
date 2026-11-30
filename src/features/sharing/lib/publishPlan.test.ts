@@ -276,3 +276,20 @@ describe("planPublish: content is rewritten for the whole share", () => {
     expect(JSON.parse(p.notes[0].content).content[0].content[0]).toEqual({ type: "text", text: "Hidden" });
   });
 });
+
+describe("planPublish: block rows", () => {
+  it("has one row per block under the copy note that holds it, matching the block map", () => {
+    order = 0;
+    const vault = [
+      note("r", null, { content: doc(para("a"), para("a"), para("b")) }),
+      note("c", "r", { content: doc(para("z")) }),
+    ];
+    const p = ok(planPublish(base(vault)));
+    const rootCopy = p.notes.find((n) => n.sourceId === "r")!.copyId;
+    const childCopy = p.notes.find((n) => n.sourceId === "c")!.copyId;
+    expect(p.blockRows).toHaveLength(3);
+    expect(p.blockRows.filter((r) => r.copyNoteId === rootCopy).map((r) => r.sourceBlockId)).toEqual(["a", "b"]);
+    expect(p.blockRows.filter((r) => r.copyNoteId === childCopy).map((r) => r.sourceBlockId)).toEqual(["z"]);
+    for (const r of p.blockRows) expect(p.blockMap.get(r.sourceBlockId)).toBe(r.copyBlockId);
+  });
+});

@@ -107,6 +107,13 @@ function walkSourceIds(node: Json, out: string[]): void {
   if (node.content !== undefined) walkSourceIds(node.content, out);
 }
 
+/** Source block ids of target types in one note's content, in document order (repeats kept). */
+export function collectSourceBlockIds(contentJson: string): string[] {
+  const out: string[] = [];
+  walkSourceIds(JSON.parse(contentJson) as Json, out);
+  return out;
+}
+
 /**
  * Step 1. Every block id found in `contents` (the source notes of one share) gets a copy id:
  * the one in `known` when there is one (republish reuses ids), else a fresh one. Ids in

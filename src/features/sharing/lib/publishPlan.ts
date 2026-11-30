@@ -15,7 +15,12 @@
 //   - copy ids come from `existingLinks` (a republish updates the same copies) or are new
 //   - the plan lists parents before children, so inserts satisfy the parent rule on the server
 
-import { buildBlockIdMap, rewriteForCopy, type CopyStats } from "@/features/sharing/lib/copyContent";
+import {
+  buildBlockIdMap,
+  collectSourceBlockIds,
+  rewriteForCopy,
+  type CopyStats,
+} from "@/features/sharing/lib/copyContent";
 
 export const PUBLISHED_CONTAINER_TITLE = "Published";
 export const MAX_SHARE_NOTES = 1000;
@@ -44,6 +49,12 @@ export interface PublishInput {
   /** Source block id -> copy block id, from earlier publishes. */
   knownBlocks: ReadonlyMap<string, string>;
   newId: () => string;
+}
+
+export interface BlockRow {
+  copyNoteId: string;
+  sourceBlockId: string;
+  copyBlockId: string;
 }
 
 export type SkipReason = "not_a_text_note" | "ai_excluded" | "in_trash" | "unreadable_content";
@@ -92,6 +103,8 @@ export type PublishPlanResult =
       skipped: SkippedNote[];
       /** Tree-wide source block id -> copy block id for exactly the blocks in this plan. */
       blockMap: Map<string, string>;
+      /** The same map as rows for publish_block_map: one per block, under the copy note that holds it. */
+      blockRows: BlockRow[];
       /** Earlier copies of notes still under the root that the plan no longer includes (now
        *  excluded, trashed, unreadable). A note moved out of the tree is not seen here: the writer
        *  finds those by comparing the share's stored links with this plan (4.4). */
@@ -231,6 +244,17 @@ export function planPublish(input: PublishInput): PublishPlanResult {
     };
   });
 
+  const blockRows: BlockRow[] = [];
+  for (const n of included) {
+    const copyNoteId = noteIdMap.get(n.id) as string;
+    const done = new Set<string>();
+    for (const sourceBlockId of collectSourceBlockIds(n.content)) {
+      if (done.has(sourceBlockId)) continue;
+      done.add(sourceBlockId);
+      blockRows.push({ copyNoteId, sourceBlockId, copyBlockId: blockMap.get(sourceBlockId) as string });
+    }
+  }
+
   // Earlier copies of notes in this subtree (by walking everything under the root, including
   // skipped notes) that the plan no longer includes.
   const subtree = new Set<string>(seen);
@@ -246,6 +270,7 @@ export function planPublish(input: PublishInput): PublishPlanResult {
     notes,
     skipped,
     blockMap,
+    blockRows,
     orphanedLinks,
     stats,
   };

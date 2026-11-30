@@ -3,6 +3,7 @@
 import { describe, it, expect } from "vitest";
 import {
   buildBlockIdMap,
+  collectSourceBlockIds,
   rewriteForCopy,
   PLACEHOLDER_REF,
   PLACEHOLDER_IMAGE,
@@ -254,5 +255,16 @@ describe("rewriteForCopy: everything else", () => {
 
   it("throws on invalid JSON", () => {
     expect(() => run("{nope")).toThrow();
+  });
+});
+
+describe("collectSourceBlockIds", () => {
+  it("lists ids of target types in document order, nested ones included, repeats kept", () => {
+    const c = doc(para("a"), { type: "toggle", attrs: { blockId: "t" }, content: [para("p")] }, para("a"));
+    expect(collectSourceBlockIds(c)).toEqual(["a", "t", "p", "a"]);
+  });
+  it("ignores a blockRef and throws on invalid JSON", () => {
+    expect(collectSourceBlockIds(doc({ type: "blockRef", attrs: { blockId: "x" } }))).toEqual([]);
+    expect(() => collectSourceBlockIds("{nope")).toThrow();
   });
 });
