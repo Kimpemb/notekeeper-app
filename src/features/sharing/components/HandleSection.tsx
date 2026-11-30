@@ -64,7 +64,14 @@ export function HandleSection() {
       </div>
     );
   }
-  if (!loaded) return null;
+  if (!loaded) {
+    return (
+      <div className="rounded-lg border border-idemora-border p-3">
+        <p className="text-sm text-idemora-text-normal">Your handle</p>
+        <p className="mt-0.5 text-xs text-idemora-text-muted">Loading…</p>
+      </div>
+    );
+  }
 
   const showForm = editing || !profile;
 
