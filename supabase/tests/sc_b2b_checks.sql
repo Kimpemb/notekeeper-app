@@ -67,6 +67,7 @@ begin
   perform pg_temp.mk('R9', a); perform pg_temp.mk('D1', a, 'R9'); perform pg_temp.mk('D2', a, 'R9');
   perform pg_temp.mk('D3', a, 'D1');
   perform pg_temp.mk('R10', a); perform pg_temp.mk('R10c', a, 'R10');
+  delete from profiles where user_id in (a, b, c);   -- real handles claimed by hand must not collide
   insert into profiles (user_id, handle, display_name) values (a, 'alice_test', 'Alice'), (b, 'bob_test', 'Bob');
   insert into publish_shares (root_copy_id, owner_id, source_root_id) values ('R', a, 'SRC');
   insert into publish_links (copy_note_id, root_copy_id, owner_id, source_note_id) values ('CC', 'R', a, 'SRC');
