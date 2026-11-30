@@ -1,0 +1,65 @@
+// src/features/sharing/lib/publishShare.ts
+//
+// M4.3b: Publish all, then sync the copy and share it. LIVE (supabase, stores). No UI yet.
+// Dev console: const m = await import('/src/features/sharing/lib/publishShare.ts')
+//              await m.publishAndShare('<source root note id>')
+// Never import this file from a test.
+//
+// Order: (1) write the copy locally and record the mirror (publishLive), (2) push the container
+// and every copy note, parents first, through the ordinary push, (3) call share_note on the root
+// copy. share_note needs the notes on the server with source_type = 'note'. It is safe to call
+// again on an already shared root (it re-flags the tree and skips existing grants).
+
+import { supabase } from "@/features/sync/db/supabaseClient";
+import { pushToHostedSync } from "@/features/sync/lib/pushToHostedSync";
+import { isVaultGateOpen } from "@/features/sync/lib/vaultGate";
+import { publishAll, type PublishOutcome } from "@/features/sharing/lib/publishLive";
+import {
+  mapShareError,
+  pushInOrder,
+  type ShareErrorInfo,
+} from "@/features/sharing/lib/publishShareCore";
+
+type PublishOk = Extract<PublishOutcome, { ok: true }>;
+
+export type PublishShareOutcome =
+  | { ok: false; reason: Exclude<PublishOutcome, { ok: true }>["reason"] | "sync_paused" }
+  | { ok: false; reason: "push_incomplete"; published: PublishOk; notSent: string[] }
+  | { ok: false; reason: "share_failed"; published: PublishOk; error: ShareErrorInfo }
+  | {
+      ok: true;
+      published: PublishOk;
+      share: { notes: number; grantsAdded: number; grantsTotal: number };
+    };
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export async function publishAndShare(
+  rootId: string,
+  opts: { userIds?: string[] } = {}
+): Promise<PublishShareOutcome> {
+  // A fresh device must not push while the vault gate is closed (same rule as the drain).
+  if (!(await isVaultGateOpen())) return { ok: false, reason: "sync_paused" };
+
+  const published = await publishAll(rootId);
+  if (!published.ok) return published;
+
+  const run = await pushInOrder(published.pushOrder, (id) => pushToHostedSync(id), sleep);
+  if (run.failed.length > 0) {
+    return { ok: false, reason: "push_incomplete", published, notSent: run.failed.map((f) => f.id) };
+  }
+
+  const { data, error } = await supabase.rpc("share_note", {
+    p_root_id: published.rootCopyId,
+    p_user_ids: opts.userIds ?? [],
+  });
+  if (error) {
+    return { ok: false, reason: "share_failed", published, error: mapShareError(error) };
+  }
+  const r = (data ?? {}) as { notes?: number; grants_added?: number; grants_total?: number };
+  return {
+    ok: true,
+    published,
+    share: { notes: r.notes ?? 0, grantsAdded: r.grants_added ?? 0, grantsTotal: r.grants_total ?? 0 },
+  };
+}
