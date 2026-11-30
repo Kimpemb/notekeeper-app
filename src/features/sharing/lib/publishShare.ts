@@ -1,19 +1,22 @@
 // src/features/sharing/lib/publishShare.ts
 //
-// M4.3b: Publish all, then sync the copy and share it. LIVE (supabase, stores). No UI yet.
+// M4.3b + M4.4b: Publish all, then sync the copy, share it, and sync the mirror tables. LIVE
+// (supabase, stores). No UI yet.
 // Dev console: const m = await import('/src/features/sharing/lib/publishShare.ts')
 //              await m.publishAndShare('<source root note id>')
 // Never import this file from a test.
 //
-// Order: (1) write the copy locally and record the mirror (publishLive), (2) push the container
-// and every copy note, parents first, through the ordinary push, (3) call share_note on the root
-// copy. share_note needs the notes on the server with source_type = 'note'. It is safe to call
-// again on an already shared root (it re-flags the tree and skips existing grants).
+// Order: (1) write the copy locally and record the local mirror (publishLive), (2) push the
+// container and every copy note, parents first, through the ordinary push, (3) call share_note
+// on the root copy, (4) send the mirror rows to the hosted publish_* tables. share_note needs
+// the notes on the server with source_type = 'note'. It is safe to call again on an already
+// shared root (it re-flags the tree and skips existing grants).
 
 import { supabase } from "@/features/sync/db/supabaseClient";
 import { pushToHostedSync } from "@/features/sync/lib/pushToHostedSync";
 import { isVaultGateOpen } from "@/features/sync/lib/vaultGate";
 import { publishAll, type PublishOutcome } from "@/features/sharing/lib/publishLive";
+import { pushMirror } from "@/features/sharing/lib/mirrorSyncLive";
 import {
   mapShareError,
   pushInOrder,
@@ -30,6 +33,9 @@ export type PublishShareOutcome =
       ok: true;
       published: PublishOk;
       share: { notes: number; grantsAdded: number; grantsTotal: number };
+      /** False when the hosted mirror could not be updated (the share itself worked). Publish again to retry. */
+      mirrorSynced: boolean;
+      mirrorError: string | null;
     };
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -56,10 +62,23 @@ export async function publishAndShare(
   if (error) {
     return { ok: false, reason: "share_failed", published, error: mapShareError(error) };
   }
+
+  let mirrorSynced = true;
+  let mirrorError: string | null = null;
+  try {
+    await pushMirror(published.rootCopyId);
+  } catch (err) {
+    mirrorSynced = false;
+    mirrorError = err instanceof Error ? err.message : String(err);
+    console.warn("[publish] mirror sync failed:", mirrorError);
+  }
+
   const r = (data ?? {}) as { notes?: number; grants_added?: number; grants_total?: number };
   return {
     ok: true,
     published,
     share: { notes: r.notes ?? 0, grantsAdded: r.grants_added ?? 0, grantsTotal: r.grants_total ?? 0 },
+    mirrorSynced,
+    mirrorError,
   };
 }

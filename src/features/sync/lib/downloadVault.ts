@@ -27,6 +27,7 @@ import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useAIStore } from "@/features/ai/store/useAIStore";
 import { useAppSettings } from "@/features/ui/store/useAppSettings";
 import { nudgeIndexer } from "@/features/ai/lib/indexer";
+import { pullPublishMirror } from "@/features/sharing/lib/mirrorSyncLive";
 import { SAMPLE_NOTES } from "@/features/onboarding/sampleNotes";
 import { recordSynced } from "@/features/sync/lib/noteSyncState";
 import { tryLockNote } from "@/features/sync/lib/noteLock";
@@ -413,6 +414,11 @@ export async function downloadVault(opts: DownloadOptions = {}): Promise<Downloa
 
     // ── Second pass and refresh ────────────────────────────────────────────
     await writeBacklinks(links);
+    try {
+      await pullPublishMirror(); // which notes are published copies (M4.4b); never blocks a download
+    } catch (err) {
+      console.warn("[sync] publish mirror pull failed:", err);
+    }
     if (useAIStore.getState().enabled) nudgeIndexer(); // embeddings run in the background (D3)
     await useNoteStore.getState().loadNotes(); // no editors are open (precondition)
     await useNoteStore.getState().loadTrashedNotes(); // downloaded trashed notes (T6)
