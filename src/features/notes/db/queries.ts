@@ -572,6 +572,8 @@ export async function getNotesByParent(parentId: string | null): Promise<Note[]>
 }
 
 export interface CreateNoteInput {
+  /** Optional fixed id (published copies need ids chosen before the note exists). */
+  id?:           string
   title?:        string
   content?:      string
   plaintext?:    string
@@ -609,7 +611,7 @@ export async function createNote(input: CreateNoteInput = {}): Promise<Note> {
   }
 
 const note: Note = {
-    id: uuid(),
+    id: input.id ?? uuid(),
     title: input.title ?? "Untitled",
     content: input.content ?? JSON.stringify({ type: "doc", content: [] }),
     plaintext: input.plaintext ?? "",

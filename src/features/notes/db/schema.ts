@@ -873,4 +873,31 @@ export const ALL_MIGRATIONS: string[] = [
     BEGIN
       UPDATE notes SET meta_rev = meta_rev + 1 WHERE id = new.id;
     END`,
+
+  // Note sharing (M4.2b): local mirrors of the hosted publish tables. They tell the app which
+  // notes are published copies (so it can hide them, decision 174) and keep the note map and
+  // block map the next publish needs. No foreign keys on purpose: rows must survive the order
+  // in which notes and mirrors are written and removed.
+  `CREATE TABLE IF NOT EXISTS publish_shares (
+    root_copy_id    TEXT PRIMARY KEY,
+    owner_id        TEXT NOT NULL,
+    source_root_id  TEXT,
+    state           TEXT NOT NULL DEFAULT 'linked',
+    created_at      INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS publish_links (
+    copy_note_id                    TEXT PRIMARY KEY,
+    root_copy_id                    TEXT NOT NULL,
+    owner_id                        TEXT NOT NULL,
+    source_note_id                  TEXT NOT NULL,
+    last_published_source_revision  INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_publish_links_root_copy_id ON publish_links(root_copy_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_publish_links_source_note_id ON publish_links(source_note_id)`,
+  `CREATE TABLE IF NOT EXISTS publish_block_map (
+    copy_note_id     TEXT NOT NULL,
+    source_block_id  TEXT NOT NULL,
+    copy_block_id    TEXT NOT NULL,
+    PRIMARY KEY (copy_note_id, source_block_id)
+  )`,
 ];
