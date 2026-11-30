@@ -1,0 +1,6 @@
+{
+  "identifier": "com.joshua.idemora.local",
+  "build": {
+    "beforeDevCommand": "npm run dev -- --mode stack"
+  }
+}
