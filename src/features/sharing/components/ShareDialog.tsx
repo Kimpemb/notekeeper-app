@@ -16,6 +16,8 @@ import { loadSharePreview, hasLinkedShare } from "@/features/sharing/lib/sharePr
 import { publishAndShare } from "@/features/sharing/lib/publishShare";
 import { runScreen, shareButtonState, type RunScreen } from "@/features/sharing/lib/shareRun";
 import { classifyError } from "@/features/sync/lib/classifyError";
+import { loadShareInfo } from "@/features/sharing/lib/shareInfoLive";
+import { activeStateLine, type ShareInfo } from "@/features/sharing/lib/shareInfo";
 import type { PreviewSummary } from "@/features/sharing/lib/sharePreview";
 import {
   checkAfterLookup,
@@ -42,6 +44,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewSummary | null>(null);
   const [working, setWorking] = useState(false);
+  const [info, setInfo] = useState<ShareInfo | null>(null);
   const [result, setResult] = useState<RunScreen | null>(null);
   const workingRef = useRef(false);
 
@@ -59,6 +62,14 @@ export function ShareDialog({ noteId, onClose }: Props) {
     let cancelled = false;
     setPreview(null);
     loadSharePreview(noteId).then((p) => { if (!cancelled) setPreview(p); });
+    return () => { cancelled = true; };
+  }, [ready, noteId]);
+
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    setInfo(null);
+    loadShareInfo(noteId).then((i) => { if (!cancelled) setInfo(i); });
     return () => { cancelled = true; };
   }, [ready, noteId]);
 
@@ -143,7 +154,31 @@ export function ShareDialog({ noteId, onClose }: Props) {
           {state.kind === "ready" && !working && result?.kind === "failed" && (
             <p className="text-sm text-red-400 leading-relaxed">{result.text}</p>
           )}
-          {state.kind === "ready" && !working && result === null && (
+          {state.kind === "ready" && !working && result === null && info === null && (
+            <p className="text-sm text-idemora-text-muted leading-relaxed">Checking sharing&hellip;</p>
+          )}
+          {state.kind === "ready" && !working && result === null && info?.kind === "error" && (
+            <p className="text-sm text-red-400 leading-relaxed">{info.text}</p>
+          )}
+          {state.kind === "ready" && !working && result === null && info?.kind === "active" && (
+            <>
+              <p className="text-sm text-idemora-text-muted leading-relaxed">{activeStateLine(info)}</p>
+              <p className="text-xs font-medium text-idemora-text-muted mt-4 mb-1.5">People with access</p>
+              {info.people.length === 0 ? (
+                <p className="text-xs text-idemora-text-muted">No one yet.</p>
+              ) : (
+                <ul className="space-y-1">
+                  {info.people.map((p) => (
+                    <li key={p.userId} className="flex items-center justify-between text-sm text-idemora-text-normal">
+                      <span className="break-all">{p.label}</span>
+                      <span className="ml-3 shrink-0 text-xs text-idemora-text-muted">{p.role}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+          {state.kind === "ready" && !working && result === null && info?.kind === "none" && (
             <>
               <p className="text-sm text-idemora-text-muted leading-relaxed">
                 This note and everything under it. Readers get a read-only copy. Your own note stays yours.
@@ -203,7 +238,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
           )}
         </div>
         <div className="flex items-center justify-end gap-2 px-6 pb-6">
-          {state.kind === "ready" && !working && result === null && !button.enabled && button.hint && (
+          {state.kind === "ready" && !working && result === null && info?.kind === "none" && !button.enabled && button.hint && (
             <span className="mr-auto text-xs text-idemora-text-muted">{button.hint}</span>
           )}
           {!working && (
@@ -222,7 +257,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
               Try again
             </button>
           )}
-          {state.kind === "ready" && !working && result === null && (
+          {state.kind === "ready" && !working && result === null && info?.kind === "none" && (
             <button
               onClick={() => void runShare()}
               disabled={!button.enabled}
