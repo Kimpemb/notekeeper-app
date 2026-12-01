@@ -29,7 +29,8 @@ export const REFUSAL_TEXT: Record<RefusalKey, string> = {
   root_missing: "This note could not be found.",
   root_in_trash: "This note is in the trash. Restore it to share it.",
   root_not_a_text_note: "Only text notes can be shared. This one is a different kind of note.",
-  root_ai_excluded: "This note is excluded from search and AI, so it can't be shared. Include it first.",
+  root_ai_excluded:
+    "This note is excluded from search and AI, so it can't be shared. To share it, choose \"Include in search\" in its right-click menu.",
   root_unreadable_content: "This note's content could not be read, so it can't be shared.",
   root_is_a_copy: "This is a published copy. Share the original note instead.",
   root_inside_published: "Notes in the Published area can't be shared again. Share the original note instead.",

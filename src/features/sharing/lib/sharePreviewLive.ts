@@ -5,6 +5,7 @@
 
 import { planPublish } from "@/features/sharing/lib/publishPlan";
 import { loadPublishState } from "@/features/sharing/lib/publishMirror";
+import { getDb } from "@/features/notes/db/client";
 import { loadVault } from "@/features/sharing/lib/publishLive";
 import { summarizePlan, type PreviewSummary } from "@/features/sharing/lib/sharePreview";
 
@@ -25,5 +26,19 @@ export async function loadSharePreview(rootId: string): Promise<PreviewSummary> 
   } catch (err) {
     console.warn("[share] preview failed:", err);
     return { ok: false, text: "Could not check this note. Close this window and try again." };
+  }
+}
+
+/** True when this source root already has a LINKED share in the local mirror (a republish). */
+export async function hasLinkedShare(rootId: string): Promise<boolean> {
+  try {
+    const db = await getDb();
+    const rows = await db.select<{ n: number }[]>(
+      "SELECT COUNT(*) AS n FROM publish_shares WHERE source_root_id = $1 AND state = 'linked'",
+      [rootId]
+    );
+    return (rows[0]?.n ?? 0) > 0;
+  } catch {
+    return false;
   }
 }

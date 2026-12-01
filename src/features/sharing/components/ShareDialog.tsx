@@ -12,7 +12,10 @@ import { isVaultGateOpen } from "@/features/sync/lib/vaultGate";
 import { BLOCKED_TEXT } from "@/features/sharing/lib/shareDialogText";
 import { dialogGate, type GateState } from "@/features/sharing/lib/shareEligibility";
 import { lookupHandle } from "@/features/sharing/lib/handlesLive";
-import { loadSharePreview } from "@/features/sharing/lib/sharePreviewLive";
+import { loadSharePreview, hasLinkedShare } from "@/features/sharing/lib/sharePreviewLive";
+import { publishAndShare } from "@/features/sharing/lib/publishShare";
+import { runScreen, shareButtonState, type RunScreen } from "@/features/sharing/lib/shareRun";
+import { classifyError } from "@/features/sync/lib/classifyError";
 import type { PreviewSummary } from "@/features/sharing/lib/sharePreview";
 import {
   checkAfterLookup,
@@ -38,6 +41,9 @@ export function ShareDialog({ noteId, onClose }: Props) {
   const [lookupBusy, setLookupBusy] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewSummary | null>(null);
+  const [working, setWorking] = useState(false);
+  const [result, setResult] = useState<RunScreen | null>(null);
+  const workingRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,13 +64,33 @@ export function ShareDialog({ noteId, onClose }: Props) {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") { e.preventDefault(); onClose(); }
+      if (e.key === "Escape") { e.preventDefault(); if (!workingRef.current) onClose(); }
     }
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
   const state = dialogGate({ signedIn, gate });
+  const button = shareButtonState({ peopleCount: people.length, preview, lookupBusy });
+
+  async function runShare() {
+    if (workingRef.current || !button.enabled) return;
+    workingRef.current = true;
+    setWorking(true);
+    setFieldError(null);
+    let screen: RunScreen;
+    try {
+      const isRepublish = await hasLinkedShare(noteId);
+      const outcome = await publishAndShare(noteId, { userIds: people.map((p) => p.userId) });
+      screen = runScreen(outcome, { isRepublish });
+    } catch (err) {
+      console.warn("[share] run failed:", err);
+      screen = { kind: "failed", text: classifyError(err, "apply").text };
+    }
+    workingRef.current = false;
+    setWorking(false);
+    setResult(screen);
+  }
 
   async function addPerson() {
     if (lookupBusy) return;
@@ -86,7 +112,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50"
       onMouseDown={(e) => { downOnBackdrop.current = e.target === e.currentTarget; }}
-      onClick={(e) => { if (e.target === e.currentTarget && downOnBackdrop.current) onClose(); }}
+      onClick={(e) => { if (e.target === e.currentTarget && downOnBackdrop.current && !workingRef.current) onClose(); }}
     >
       <div
         className="w-[440px] rounded-lg bg-idemora-bg-primary border border-idemora-border shadow-2xl overflow-hidden select-text"
@@ -102,7 +128,22 @@ export function ShareDialog({ noteId, onClose }: Props) {
           {state.kind === "blocked" && (
             <p className="text-sm text-idemora-text-muted leading-relaxed">{BLOCKED_TEXT[state.blocked]}</p>
           )}
-          {state.kind === "ready" && (
+          {state.kind === "ready" && working && (
+            <p className="text-sm text-idemora-text-muted leading-relaxed">
+              Sharing&hellip; This can take a moment. Keep this window open.
+            </p>
+          )}
+          {state.kind === "ready" && !working && result?.kind === "done" && (
+            <div className="space-y-1.5">
+              {result.lines.map((line) => (
+                <p key={line} className="text-sm text-idemora-text-muted leading-relaxed">{line}</p>
+              ))}
+            </div>
+          )}
+          {state.kind === "ready" && !working && result?.kind === "failed" && (
+            <p className="text-sm text-red-400 leading-relaxed">{result.text}</p>
+          )}
+          {state.kind === "ready" && !working && result === null && (
             <>
               <p className="text-sm text-idemora-text-muted leading-relaxed">
                 This note and everything under it. Readers get a read-only copy. Your own note stays yours.
@@ -161,13 +202,35 @@ export function ShareDialog({ noteId, onClose }: Props) {
             </>
           )}
         </div>
-        <div className="flex justify-end px-6 pb-6">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-md text-sm text-idemora-text-muted hover:text-idemora-text-normal transition-colors duration-150"
-          >
-            Close
-          </button>
+        <div className="flex items-center justify-end gap-2 px-6 pb-6">
+          {state.kind === "ready" && !working && result === null && !button.enabled && button.hint && (
+            <span className="mr-auto text-xs text-idemora-text-muted">{button.hint}</span>
+          )}
+          {!working && (
+            <button
+              onClick={onClose}
+              className="px-4 py-2 rounded-md text-sm text-idemora-text-muted hover:text-idemora-text-normal transition-colors duration-150"
+            >
+              {result?.kind === "done" ? "Done" : "Close"}
+            </button>
+          )}
+          {state.kind === "ready" && !working && result?.kind === "failed" && (
+            <button
+              onClick={() => setResult(null)}
+              className="px-4 py-2 rounded-md text-sm text-idemora-text-normal bg-idemora-bg-secondary border border-idemora-border hover:border-blue-500/40"
+            >
+              Try again
+            </button>
+          )}
+          {state.kind === "ready" && !working && result === null && (
+            <button
+              onClick={() => void runShare()}
+              disabled={!button.enabled}
+              className="px-4 py-2 rounded-md text-sm text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600"
+            >
+              Share
+            </button>
+          )}
         </div>
       </div>
     </div>
