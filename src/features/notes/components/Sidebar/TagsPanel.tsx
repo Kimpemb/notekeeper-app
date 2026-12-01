@@ -1,6 +1,6 @@
 // src/features/notes/components/Sidebar/TagsPanel.tsx
 import { useMemo } from "react";
-import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { useVisibleNotes } from "@/features/sharing/hooks/useVisibleNotes";
 import { useUIStore } from "@/features/ui/store/useUIStore";
 
 function parseTagsFromNote(tags: string | null): string[] {
@@ -10,7 +10,7 @@ function parseTagsFromNote(tags: string | null): string[] {
 }
 
 export function TagsPanel() {
-  const notes        = useNoteStore((s) => s.notes);
+  const notes        = useVisibleNotes();
   const activeTag    = useUIStore((s) => s.activeTag);
   const setActiveTag = useUIStore((s) => s.setActiveTag);
   const toggleSidebarPanel = useUIStore((s) => s.toggleSidebarPanel);

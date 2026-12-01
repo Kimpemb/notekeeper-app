@@ -2,6 +2,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { FileText } from "lucide-react";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { useVisibleNotes } from "@/features/sharing/hooks/useVisibleNotes";
 import { useNoteSearch } from "@/features/notes/hooks/useNoteSearch";
 import { useOpenNoteWithScroll } from "@/features/notes/hooks/useOpenNoteWithScroll";
 import { SnippetText, snippetKind, TagIcon } from "@/features/notes/components/Sidebar/searchUtils";
@@ -22,7 +23,7 @@ type Note = ReturnType<typeof useNoteStore.getState>["notes"][number];
 // useOpenNote and useDebouncedSearch replaced by shared hooks above
 
 function useRecentNotes(limit = 8) {
-  const notes = useNoteStore((s) => s.notes);
+  const notes = useVisibleNotes();
 
   return useMemo(
     () =>

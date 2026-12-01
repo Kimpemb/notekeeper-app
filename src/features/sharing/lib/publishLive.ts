@@ -41,6 +41,7 @@ import {
   type WriteTally,
 } from "@/features/sharing/lib/publishWrite";
 import { findOrphanCopies, orphanTops, type StoredLink } from "@/features/sharing/lib/shareActionsCore";
+import { useCopyIdStore } from "@/features/sharing/store/useCopyIdStore";
 
 type OkPlan = Extract<PublishPlanResult, { ok: true }>;
 
@@ -296,6 +297,7 @@ export async function publishAll(rootId: string): Promise<PublishOutcome> {
     now: Date.now(),
     keepLinks: new Set(orphans.busy),
   });
+  await useCopyIdStore.getState().load(); // hide the new copies from suggestion lists at once (4.5c)
 
   return {
     ok: true,

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { useVisibleNotes } from "@/features/sharing/hooks/useVisibleNotes";
 import { searchBlocks, type BlockSearchResult } from "@/features/notes/db/queries";
 
 interface Props {
@@ -20,7 +21,7 @@ export function BlockRefSuggest({ position, editor, query, triggerStart, onClose
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
 
   const activeNoteId = useNoteStore((s) => s.activeNoteId);
-  const notes        = useNoteStore((s) => s.notes);
+  const notes        = useVisibleNotes();
 
   const [results,  setResults]  = useState<BlockSearchResult[]>([]);
   const [selected, setSelected] = useState(0);

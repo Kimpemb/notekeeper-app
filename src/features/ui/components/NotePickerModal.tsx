@@ -11,6 +11,7 @@
 
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { useVisibleNotes } from "@/features/sharing/hooks/useVisibleNotes";
 import type { Note } from "@/types";
 
 // ── Breadcrumb helper ─────────────────────────────────────────────────────────
@@ -47,7 +48,7 @@ export function NotePickerModal({
   locationOnly = false,
   locationOnlyPlaceholder,
 }: NotePickerModalProps) {
-  const allNotes = useNoteStore((s) => s.notes);
+  const allNotes = useVisibleNotes();
 
   const [query,       setQuery]       = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);

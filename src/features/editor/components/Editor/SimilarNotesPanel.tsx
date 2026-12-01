@@ -8,6 +8,7 @@ import {
 } from "@/features/notes/db/queries";
 import { getAISimilarNotes, type AISmiliarityResult } from "@/features/notes/similarity/similarityUtils";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { getVisibleNotes } from "@/features/sharing/hooks/useVisibleNotes";
 import { useUIStore } from "@/features/ui/store/useUIStore";
 import { useAIStore } from "@/features/ai/store/useAIStore";
 import { Note } from "@/types";
@@ -49,7 +50,7 @@ export function SimilarNotesPanel({ noteId, paneId }: Props) {
     setAIResults([]);
     setAILoading(false);
     try {
-      const similar = await getSimilarNotes(noteId, useNoteStore.getState().notes, 5, stale);
+      const similar = await getSimilarNotes(noteId, getVisibleNotes(), 5, stale);
       if (stale()) return;
       const filtered = similar.filter(
         (r) => !dismissedRef.current.has(r.id) && !linkedIdsRef.current.has(r.id)
@@ -61,7 +62,7 @@ export function SimilarNotesPanel({ noteId, paneId }: Props) {
       if (isAIAvailable && filtered.length < AI_FALLBACK_THRESHOLD) {
         setAILoading(true);
         try {
-          const currentNotes = useNoteStore.getState().notes;
+          const currentNotes = getVisibleNotes();
           const sourceNote = currentNotes.find((n: Note) => n.id === noteId);
           if (sourceNote) {
             const existingIds = new Set(filtered.map((r) => r.id));

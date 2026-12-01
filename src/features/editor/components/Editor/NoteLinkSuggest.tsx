@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { useVisibleNotes } from "@/features/sharing/hooks/useVisibleNotes";
 import { createNote as dbCreateNote } from "@/features/notes/db/queries";
 import type { Note } from "@/types";
 
@@ -19,7 +20,7 @@ export function NoteLinkSuggest({ position, editor, query, bracketStart, onClose
   const menuRef  = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
 
-  const notes        = useNoteStore((s) => s.notes);
+  const notes        = useVisibleNotes();
   const activeNoteId = useNoteStore((s) => s.activeNoteId);
 
   const [selected, setSelected] = useState(0);

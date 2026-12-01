@@ -20,6 +20,7 @@ import {
   type ShareRow,
 } from "@/features/sharing/lib/mirrorDiff";
 import { valuesPlaceholders } from "@/features/sharing/lib/publishMirror";
+import { useCopyIdStore } from "@/features/sharing/store/useCopyIdStore";
 
 const PAGE = 1000;
 const ID_CHUNK = 100;
@@ -244,5 +245,6 @@ export async function pullPublishMirror(): Promise<MirrorPullSummary> {
       params
     );
   }
+  await useCopyIdStore.getState().load();
   return { shares: shares.length, links: links.length, blocks: blocks.length };
 }

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, useMemo } from "react";
 import { useUIStore } from "@/features/ui/store/useUIStore";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { useVisibleNotes } from "@/features/sharing/hooks/useVisibleNotes";
 import type { Note } from "@/types";
 
 // ── Breadcrumb builder ────────────────────────────────────────────────────────
@@ -294,7 +295,7 @@ export function CommandPalette() {
   const openGraph          = useUIStore((s) => s.openGraph);
   const closeGraph         = useUIStore((s) => s.closeGraph);
   const activeNoteId       = useNoteStore((s) => s.activeNoteId);
-  const notes              = useNoteStore((s) => s.notes);
+  const notes              = useVisibleNotes();
   const visitedNoteIds     = useNoteStore((s) => s.visitedNoteIds);
   const setActiveNote      = useNoteStore((s) => s.setActiveNote);
   const loadNotes          = useNoteStore((s) => s.loadNotes);
