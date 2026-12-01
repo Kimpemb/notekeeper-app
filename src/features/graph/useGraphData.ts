@@ -1,6 +1,8 @@
 // src/features/graph/useGraphData.ts
 import { useState, useEffect, useCallback } from "react";
 import { getAllNotes, getAllBacklinks } from "@/features/notes/db/queries";
+import { listCopyNoteIds } from "@/features/sharing/lib/publishMirror";
+import { withoutCopies } from "@/features/sharing/lib/copyFilter";
 import type { GraphData, GraphNode, GraphEdge } from "./graphTypes";
 
 interface UseGraphDataResult {
@@ -34,10 +36,12 @@ export function useGraphData(): UseGraphDataResult {
       setLoading(true);
       setError(null);
       try {
-        const [fetchedNotes, backlinks] = await Promise.all([
+        const [allNotes, backlinks, copyIds] = await Promise.all([
           getAllNotes(),
           getAllBacklinks(),
+          listCopyNoteIds().catch(() => new Set<string>()), // published copies stay out of the graph
         ]);
+        const fetchedNotes = withoutCopies(allNotes, copyIds);
 
         if (cancelled) return;
 

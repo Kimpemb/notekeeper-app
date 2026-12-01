@@ -949,8 +949,21 @@ export async function setRagExcluded(
 
 // ─── Tags ─────────────────────────────────────────────────────────────────────
 
+// Ids of published copies on this device (local mirror of publish_links). Used to keep copies
+// out of the author's own tag lists. Nothing is hidden if the table cannot be read.
+async function loadCopyIdSet(): Promise<Set<string>> {
+  try {
+    const db = await getDb();
+    const rows = await db.select<{ copy_note_id: string }[]>(`SELECT copy_note_id FROM publish_links`);
+    return new Set(rows.map((r) => r.copy_note_id));
+  } catch {
+    return new Set();
+  }
+}
+
 export async function getAllTags(): Promise<string[]> {
-  const notes = await getAllNotes();
+  const copyIds = await loadCopyIdSet();
+  const notes = (await getAllNotes()).filter((n) => !copyIds.has(n.id));
   const tagSet = new Set<string>();
   for (const note of notes) {
     if (!note.tags) continue;
@@ -963,7 +976,8 @@ export async function getAllTags(): Promise<string[]> {
 }
 
 export async function getNotesByTag(tag: string): Promise<Note[]> {
-  const notes = await getAllNotes();
+  const copyIds = await loadCopyIdSet();
+  const notes = (await getAllNotes()).filter((n) => !copyIds.has(n.id));
   return notes.filter((note) => {
     if (!note.tags) return false;
     try {
@@ -1342,6 +1356,7 @@ export async function getStaleNotes(dayThreshold: number, limit = 5): Promise<St
       GROUP BY note_id
     ) v ON v.note_id = n.id
     WHERE n.deleted_at IS NULL
+      AND ${notCopySql("n.id")}
       AND (v.last_visit IS NULL OR v.last_visit < $1)
     ORDER BY RANDOM()
     LIMIT $2`,
@@ -1806,6 +1821,7 @@ export async function getForgottenNoteCandidates(
                     FROM note_visits GROUP BY note_id) v
          ON v.note_id = n.id
       WHERE n.deleted_at IS NULL
+        AND ${notCopySql("n.id")}
         AND COALESCE(n.is_canvas, 0) = 0
         AND COALESCE(n.source_type, 'note') = 'note'
         AND COALESCE(n.rag_excluded, 0) = 0
