@@ -9,6 +9,7 @@
 
 import { getNoteById as dbGetNoteById, searchNotes, getNoteBlocksText, getOpenEpisode } from "@/features/notes/db/queries";
 import { isAIHidden } from "@/features/notes/lib/aiHidden";
+import { notCopySql } from "@/features/sharing/lib/copyHidden";
 
 // Hidden notepads look exactly like missing notes to every read tool.
 async function getNoteById(id: string) {
@@ -274,7 +275,7 @@ export async function executeGetNote(input: {
   const { getDb } = await import("@/features/notes/db/client");
   const db = await getDb();
   const exact = await db.select<{ id: string }[]>(
-    `SELECT id FROM notes WHERE LOWER(title) = LOWER($1) AND deleted_at IS NULL LIMIT 1`,
+    `SELECT id FROM notes WHERE LOWER(title) = LOWER($1) AND deleted_at IS NULL AND ${notCopySql("id")} LIMIT 1`,
     [input.title]
   );
   const topId = exact[0]?.id ?? (await searchNotes(input.title, 5))[0]?.id;
@@ -321,7 +322,7 @@ export async function executeOpenNote(input: {
       const { getDb } = await import("@/features/notes/db/client");
       const db = await getDb();
       const exact = await db.select<{ id: string }[]>(
-        `SELECT id FROM notes WHERE LOWER(title) = LOWER($1) AND deleted_at IS NULL LIMIT 1`,
+        `SELECT id FROM notes WHERE LOWER(title) = LOWER($1) AND deleted_at IS NULL AND ${notCopySql("id")} LIMIT 1`,
         [input.title]
       );
       const topId = exact[0]?.id ?? (await searchNotes(input.title, 5))[0]?.id;
@@ -522,7 +523,7 @@ export async function executeGetFileTree(): Promise<ReadToolResult> {
     const { getDb } = await import("@/features/notes/db/client");
     const db = await getDb();
     const rows = await db.select<{ id: string; title: string; parent_id: string | null }[]>(
-      `SELECT id, title, parent_id FROM notes WHERE deleted_at IS NULL AND COALESCE(rag_excluded, 0) = 0 ORDER BY sort_order ASC, created_at ASC`
+      `SELECT id, title, parent_id FROM notes WHERE deleted_at IS NULL AND ${notCopySql("id")} AND COALESCE(rag_excluded, 0) = 0 ORDER BY sort_order ASC, created_at ASC`
     );
     return { success: true, data: rows };
   } catch (err) {

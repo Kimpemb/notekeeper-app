@@ -81,10 +81,13 @@ export async function loadPublishState(db?: MirrorDb): Promise<PublishState> {
   const d: MirrorDb = db ?? (await getDb());
   const containerId = await findContainerId(d, await getSetting(PUBLISHED_CONTAINER_KEY));
 
+  // A trashed copy is not reused: if its source comes back, the next publish makes a fresh copy
+  // (otherwise the source would stay stuck on the trashed one). Its link row stays (Q24).
   const links = new Map<string, string>();
   for (const r of await d.select<{ source_note_id: string; copy_note_id: string }[]>(
     `SELECT source_note_id, copy_note_id FROM publish_links
-     WHERE root_copy_id IN (SELECT root_copy_id FROM publish_shares WHERE state = 'linked')`
+     WHERE root_copy_id IN (SELECT root_copy_id FROM publish_shares WHERE state = 'linked')
+       AND NOT EXISTS (SELECT 1 FROM notes tn WHERE tn.id = publish_links.copy_note_id AND tn.deleted_at IS NOT NULL)`
   )) {
     links.set(r.source_note_id, r.copy_note_id);
   }
@@ -94,7 +97,8 @@ export async function loadPublishState(db?: MirrorDb): Promise<PublishState> {
     `SELECT source_block_id, copy_block_id FROM publish_block_map
      WHERE copy_note_id IN (
        SELECT copy_note_id FROM publish_links
-       WHERE root_copy_id IN (SELECT root_copy_id FROM publish_shares WHERE state = 'linked'))`
+       WHERE root_copy_id IN (SELECT root_copy_id FROM publish_shares WHERE state = 'linked')
+         AND NOT EXISTS (SELECT 1 FROM notes tn WHERE tn.id = publish_links.copy_note_id AND tn.deleted_at IS NOT NULL))`
   )) {
     blocks.set(r.source_block_id, r.copy_block_id);
   }
@@ -167,7 +171,7 @@ export async function recordPublish(input: RecordPublishInput, db?: MirrorDb): P
   // Remove what this share no longer has. Done after the inserts so an interrupted run never
   // leaves the mirror with fewer rows than before.
   const keptCopyIds = new Set(plan.notes.map((n) => n.copyId));
-  const staleLinks = (
+  const staleCandidates = (
     await d.select<{ copy_note_id: string }[]>(
       `SELECT copy_note_id FROM publish_links WHERE root_copy_id = $1`,
       [rootCopyId]
@@ -175,6 +179,19 @@ export async function recordPublish(input: RecordPublishInput, db?: MirrorDb): P
   )
     .map((r) => r.copy_note_id)
     .filter((id) => !keptCopyIds.has(id) && !keepLinks?.has(id));
+  // Q24: a copy that is in the trash keeps its link row, so restoring it from the trash does not
+  // unhide it. Only links of copies that are gone (purged) or never existed here are removed.
+  const trashed = new Set<string>();
+  for (const part of chunks(staleCandidates, CHUNK)) {
+    const marks = valuesPlaceholders(part.length, 1).replace(/[()]/g, "");
+    for (const r of await d.select<{ id: string }[]>(
+      `SELECT id FROM notes WHERE deleted_at IS NOT NULL AND id IN (${marks})`,
+      part
+    )) {
+      trashed.add(r.id);
+    }
+  }
+  const staleLinks = staleCandidates.filter((id) => !trashed.has(id));
   for (const part of chunks(staleLinks, CHUNK)) {
     const marks = valuesPlaceholders(part.length, 1).replace(/[()]/g, "");
     await d.execute(`DELETE FROM publish_links WHERE copy_note_id IN (${marks})`, part);
@@ -201,9 +218,17 @@ export async function recordPublish(input: RecordPublishInput, db?: MirrorDb): P
   }
 }
 
-/** Ids of every published copy note in this vault (for hiding them, M4.5). */
+/**
+ * Ids of every note hidden from the author's own lists (M4.5): every published copy, plus the
+ * "Published" container itself (4.5e). The name is kept; the container is the one non-copy.
+ */
 export async function listCopyNoteIds(db?: MirrorDb): Promise<Set<string>> {
   const d: MirrorDb = db ?? (await getDb());
   const rows = await d.select<{ copy_note_id: string }[]>(`SELECT copy_note_id FROM publish_links`);
-  return new Set(rows.map((r) => r.copy_note_id));
+  const ids = new Set(rows.map((r) => r.copy_note_id));
+  const container = await d.select<{ value: string }[]>(
+    `SELECT value FROM app_settings WHERE key = '${PUBLISHED_CONTAINER_KEY}'`
+  );
+  if (container[0]?.value) ids.add(container[0].value);
+  return ids;
 }

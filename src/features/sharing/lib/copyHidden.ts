@@ -14,5 +14,10 @@ export function notCopySql(noteIdColumn: string): string {
   if (!/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/.test(noteIdColumn)) {
     throw new Error(`notCopySql: not a plain column reference: ${noteIdColumn}`);
   }
-  return `NOT EXISTS (SELECT 1 FROM publish_links pl_hide WHERE pl_hide.copy_note_id = ${noteIdColumn})`;
+  // Two things are hidden: a published copy (it has a link row, which stays even when the copy
+  // is trashed, Q24) and the "Published" container itself (its id is in app_settings).
+  return (
+    `NOT EXISTS (SELECT 1 FROM publish_links pl_hide WHERE pl_hide.copy_note_id = ${noteIdColumn})` +
+    ` AND ${noteIdColumn} <> COALESCE((SELECT value FROM app_settings WHERE key = 'published_container_id'), '')`
+  );
 }

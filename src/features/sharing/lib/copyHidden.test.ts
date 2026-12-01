@@ -30,6 +30,7 @@ describe.skipIf(DatabaseSync === null)("notCopySql (real SQL)", () => {
     const raw = new DatabaseSync!(":memory:");
     raw.exec(`
       CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT, deleted_at INTEGER);
+      CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT);
       CREATE TABLE publish_links (copy_note_id TEXT PRIMARY KEY, root_copy_id TEXT, owner_id TEXT, source_note_id TEXT);
       CREATE TABLE note_blocks_like (block_id TEXT, note_id TEXT);
       INSERT INTO notes VALUES ('src', 'Source', NULL), ('copy', 'Source', NULL), ('other', 'Other', NULL);
@@ -71,5 +72,18 @@ describe.skipIf(DatabaseSync === null)("notCopySql (real SQL)", () => {
     raw.exec(`DELETE FROM publish_links WHERE copy_note_id = 'copy'`);
     const rows = raw.prepare(`SELECT id FROM notes WHERE ${notCopySql("notes.id")} ORDER BY id`).all();
     expect(rows).toEqual([{ id: "copy" }, { id: "other" }, { id: "src" }]);
+  });
+
+  it("hides the Published container, found through app_settings", () => {
+    const raw = makeDb();
+    raw.exec(`INSERT INTO app_settings VALUES ('published_container_id', 'other')`);
+    const rows = raw.prepare(`SELECT id FROM notes WHERE ${notCopySql("notes.id")} ORDER BY id`).all();
+    expect(rows).toEqual([{ id: "src" }]);
+  });
+
+  it("hides nothing extra when no container id is stored", () => {
+    const raw = makeDb();
+    const rows = raw.prepare(`SELECT id FROM notes WHERE ${notCopySql("notes.id")} ORDER BY id`).all();
+    expect(rows).toEqual([{ id: "other" }, { id: "src" }]);
   });
 });

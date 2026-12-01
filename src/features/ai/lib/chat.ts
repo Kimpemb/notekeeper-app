@@ -52,6 +52,7 @@
   import type { Note } from "@/types"
 import { WEB_SEARCH_SCORE_THRESHOLD, WEB_SEARCH_MIN_CHUNKS, getWebSearchProvider } from "@/features/ai/lib/search/webSearchProvider"
 import type { WebSearchResult } from "@/features/ai/lib/search/webSearchProvider"
+import { notCopySql }                                      from "@/features/sharing/lib/copyHidden"
 import { trackMessage }                                    from "@/features/ai/lib/memory/episodeManager"
 import { searchMemoryBlocks, formatMemoryResults }         from "@/features/ai/lib/memory/memoryRetrieval"
 
@@ -504,6 +505,7 @@ import { searchMemoryBlocks, formatMemoryResults }         from "@/features/ai/l
         JOIN notes n ON n.id = ntc.note_id
         WHERE ntc.title LIKE $1
           AND n.deleted_at IS NULL
+          AND ${notCopySql("n.id")}
           AND COALESCE(n.rag_excluded, 0) = 1
         LIMIT 3`,
         [`%${candidate}%`]
@@ -532,6 +534,7 @@ import { searchMemoryBlocks, formatMemoryResults }         from "@/features/ai/l
       JOIN notes n ON n.id = ntc.note_id
       WHERE (${whereClauses})
         AND n.deleted_at IS NULL
+        AND ${notCopySql("n.id")}
         AND COALESCE(n.rag_excluded, 0) = 0
       LIMIT 10`,
       params
@@ -545,6 +548,7 @@ import { searchMemoryBlocks, formatMemoryResults }         from "@/features/ai/l
           `SELECT id, title FROM notes
           WHERE title LIKE $1
             AND deleted_at IS NULL
+            AND ${notCopySql("id")}
             AND COALESCE(rag_excluded, 0) = 0
           LIMIT 10`,
           [`%${candidate}%`]

@@ -23,6 +23,7 @@ try {
 function makeDb(): MirrorDb & { raw: any } {
   const raw = new DatabaseSync!(":memory:");
   raw.exec(`CREATE TABLE notes (id TEXT PRIMARY KEY, parent_id TEXT, deleted_at INTEGER)`);
+  raw.exec(`CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT)`);
   for (const sql of ALL_MIGRATIONS) {
     if (/publish_(shares|links|block_map)/.test(sql)) raw.exec(sql);
   }
@@ -96,5 +97,43 @@ describe.skipIf(DatabaseSync === null)("publish lifecycle (real SQL)", () => {
       { copy_note_id: "c2" },
     ]);
     expect(db.raw.prepare("SELECT copy_note_id FROM publish_block_map WHERE copy_note_id = 'c2'").all()).toHaveLength(1);
+  });
+
+  it("Q24: recordPublish keeps the link and block rows of a trashed copy", async () => {
+    const db = makeDb();
+    seedShare(db, "rc1", "linked", [["c1", "s1"], ["c2", "s2"]]);
+    db.raw.exec(`INSERT INTO notes VALUES ('c2', NULL, 5)`);
+    await recordPublish({ plan: fakePlan, ownerId: "u", sourceRootId: "s", now: 2 }, db);
+    expect(db.raw.prepare("SELECT copy_note_id FROM publish_links ORDER BY 1").all()).toEqual([
+      { copy_note_id: "c1" },
+      { copy_note_id: "c2" },
+    ]);
+    expect(db.raw.prepare("SELECT copy_note_id FROM publish_block_map WHERE copy_note_id = 'c2'").all()).toHaveLength(1);
+  });
+
+  it("Q24: a link of a copy that is no longer in the notes table (purged) is removed", async () => {
+    const db = makeDb();
+    seedShare(db, "rc1", "linked", [["c1", "s1"], ["c2", "s2"]]);
+    await recordPublish({ plan: fakePlan, ownerId: "u", sourceRootId: "s", now: 2 }, db);
+    expect(db.raw.prepare("SELECT copy_note_id FROM publish_links").all()).toEqual([{ copy_note_id: "c1" }]);
+  });
+
+  it("Q24: a restored copy (deleted_at cleared) keeps its link, so it stays a copy", async () => {
+    const db = makeDb();
+    seedShare(db, "rc1", "linked", [["c1", "s1"], ["c2", "s2"]]);
+    db.raw.exec(`INSERT INTO notes VALUES ('c2', NULL, 5)`);
+    await recordPublish({ plan: fakePlan, ownerId: "u", sourceRootId: "s", now: 2 }, db);
+    db.raw.exec(`UPDATE notes SET deleted_at = NULL WHERE id = 'c2'`);
+    const ids = db.raw.prepare("SELECT copy_note_id FROM publish_links").all().map((r: any) => r.copy_note_id);
+    expect(ids).toContain("c2");
+  });
+
+  it("loadPublishState does not reuse a trashed copy for its source", async () => {
+    const db = makeDb();
+    seedShare(db, "rc1", "linked", [["c1", "s1"], ["c2", "s2"]]);
+    db.raw.exec(`INSERT INTO notes VALUES ('c2', NULL, 5), ('c1', NULL, NULL)`);
+    const s = await loadPublishState(db);
+    expect([...s.links.keys()]).toEqual(["s1"]);
+    expect([...s.blocks.keys()]).toEqual(["sb-s1"]);
   });
 });

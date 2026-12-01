@@ -955,7 +955,12 @@ async function loadCopyIdSet(): Promise<Set<string>> {
   try {
     const db = await getDb();
     const rows = await db.select<{ copy_note_id: string }[]>(`SELECT copy_note_id FROM publish_links`);
-    return new Set(rows.map((r) => r.copy_note_id));
+    const ids = new Set(rows.map((r) => r.copy_note_id));
+    const container = await db.select<{ value: string }[]>(
+      `SELECT value FROM app_settings WHERE key = 'published_container_id'`
+    );
+    if (container[0]?.value) ids.add(container[0].value);
+    return ids;
   } catch {
     return new Set();
   }
@@ -1392,7 +1397,7 @@ export async function getUnlinkedMentions(
     `SELECT id, title, content, plaintext, tags, frontmatter, parent_id, sync_id,
             created_at, updated_at, deleted_at, sort_order,
             COALESCE(rag_excluded, 0) AS rag_excluded
-     FROM notes WHERE deleted_at IS NULL AND id != $1`,
+     FROM notes WHERE deleted_at IS NULL AND id != $1 AND ${notCopySql("id")}`,
     [targetId]
   );
 
@@ -3514,16 +3519,16 @@ export async function findUnlinkedMentions(
     asciiOnly
       ? db.select<MentionCandidateRow[]>(
           `SELECT id, title, updated_at, plaintext FROM notes
-           WHERE deleted_at IS NULL AND id != $1 AND plaintext LIKE $2 ESCAPE '\\'`,
+           WHERE deleted_at IS NULL AND id != $1 AND ${notCopySql("id")} AND plaintext LIKE $2 ESCAPE '\\'`,
           [targetId, likePattern]
         )
       : db.select<MentionCandidateRow[]>(
           `SELECT id, title, updated_at, plaintext FROM notes
-           WHERE deleted_at IS NULL AND id != $1`,
+           WHERE deleted_at IS NULL AND id != $1 AND ${notCopySql("id")}`,
           [targetId]
         ),
     db.select<{ title: string }[]>(
-      `SELECT title FROM notes WHERE deleted_at IS NULL AND id != $1`, [targetId]
+      `SELECT title FROM notes WHERE deleted_at IS NULL AND id != $1 AND ${notCopySql("id")}`, [targetId]
     ),
   ]);
 

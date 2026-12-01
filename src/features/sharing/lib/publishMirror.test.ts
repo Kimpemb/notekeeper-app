@@ -33,6 +33,7 @@ try {
 function makeDb(): MirrorDb & { raw: any } {
   const raw = new DatabaseSync!(":memory:");
   raw.exec(`CREATE TABLE notes (id TEXT PRIMARY KEY, parent_id TEXT, deleted_at INTEGER)`);
+  raw.exec(`CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT)`);
   for (const sql of ALL_MIGRATIONS) {
     if (/publish_(shares|links|block_map)/.test(sql)) raw.exec(sql);
   }
@@ -107,6 +108,14 @@ describe.skipIf(DatabaseSync === null)("publishMirror (real SQL)", () => {
     expect([...s.links.keys()].sort()).toEqual(["c", "r"]);
     expect(s.blocks.get("b-r")).toBe(p.blockMap.get("b-r"));
     expect(await listCopyNoteIds(db)).toEqual(new Set(p.notes.map((n) => n.copyId)));
+  });
+
+  it("listCopyNoteIds also returns the stored Published container id", async () => {
+    const db = makeDb();
+    const p = plan([note("r", null)]);
+    await recordPublish({ plan: p, ownerId: "u1", sourceRootId: "r", now: 1 }, db);
+    db.raw.exec(`INSERT INTO app_settings VALUES ('published_container_id', 'cont')`);
+    expect(await listCopyNoteIds(db)).toEqual(new Set([...p.notes.map((n) => n.copyId), "cont"]));
   });
 
   it("stores source revisions when given and 0 otherwise", async () => {
