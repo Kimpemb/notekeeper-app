@@ -12,6 +12,8 @@ import { isVaultGateOpen } from "@/features/sync/lib/vaultGate";
 import { BLOCKED_TEXT } from "@/features/sharing/lib/shareDialogText";
 import { dialogGate, type GateState } from "@/features/sharing/lib/shareEligibility";
 import { lookupHandle } from "@/features/sharing/lib/handlesLive";
+import { loadSharePreview } from "@/features/sharing/lib/sharePreviewLive";
+import type { PreviewSummary } from "@/features/sharing/lib/sharePreview";
 import {
   checkAfterLookup,
   checkBeforeLookup,
@@ -35,6 +37,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
   const [input, setInput] = useState("");
   const [lookupBusy, setLookupBusy] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PreviewSummary | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -43,6 +46,15 @@ export function ShareDialog({ noteId, onClose }: Props) {
       .catch(() => { if (!cancelled) setGate("paused"); });
     return () => { cancelled = true; };
   }, []);
+
+  const ready = dialogGate({ signedIn, gate }).kind === "ready";
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    setPreview(null);
+    loadSharePreview(noteId).then((p) => { if (!cancelled) setPreview(p); });
+    return () => { cancelled = true; };
+  }, [ready, noteId]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -95,6 +107,19 @@ export function ShareDialog({ noteId, onClose }: Props) {
               <p className="text-sm text-idemora-text-muted leading-relaxed">
                 This note and everything under it. Readers get a read-only copy. Your own note stays yours.
               </p>
+              {preview === null && (
+                <p className="text-xs text-idemora-text-muted mt-3">Counting notes&hellip;</p>
+              )}
+              {preview !== null && !preview.ok && (
+                <p className="text-xs text-red-400 mt-3">{preview.text}</p>
+              )}
+              {preview !== null && preview.ok && (
+                <div className="mt-3 space-y-1">
+                  {preview.lines.map((line) => (
+                    <p key={line} className="text-xs text-idemora-text-muted leading-relaxed">{line}</p>
+                  ))}
+                </div>
+              )}
               <p className="text-xs font-medium text-idemora-text-muted mt-4 mb-1.5">People</p>
               {people.length > 0 && (
                 <ul className="flex flex-wrap gap-1.5 mb-2">

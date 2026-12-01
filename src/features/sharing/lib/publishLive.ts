@@ -67,7 +67,7 @@ export type PublishOutcome =
     };
 
 /** Light columns for every note; content only for the subtree under rootId. */
-async function loadVault(rootId: string): Promise<{ vault: SourceNote[]; revisions: Map<string, number> }> {
+export async function loadVault(rootId: string): Promise<{ vault: SourceNote[]; revisions: Map<string, number> }> {
   const db = await getDb();
   const sub = `WITH RECURSIVE sub(id) AS (
       SELECT id FROM notes WHERE id = $1
