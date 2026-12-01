@@ -64,6 +64,14 @@ describe("runScreen", () => {
     const r = runScreen(o, { isRepublish: true });
     expect(r.kind === "failed" && r.text).toContain("mix of old and new copies");
   });
+  it("leaves out the \"just added\" sentence when no one was being added", () => {
+    const o: PublishShareOutcome = { ok: false, reason: "push_incomplete", published, notSent: ["a"] };
+    const r = runScreen(o, { isRepublish: true, addingPeople: false });
+    expect(r).toEqual({
+      kind: "failed",
+      text: "1 note could not be sent. Readers may see a mix of old and new copies. Try again.",
+    });
+  });
   it("maps a share_note error", () => {
     const o: PublishShareOutcome = {
       ok: false,

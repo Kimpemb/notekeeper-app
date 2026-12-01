@@ -18,6 +18,8 @@ export interface ProfileRow {
 
 export interface PersonRow {
   userId: string;
+  /** The person's handle without the @, or null when the profile is not visible. */
+  handle: string | null;
   /** "@handle" or "@handle · Display Name"; a plain fallback when the profile is not available. */
   label: string;
   /** "Can read" and so on. */
@@ -49,7 +51,7 @@ export function buildPeopleRows(grants: readonly GrantRow[], profiles: readonly 
         ? `@${p.handle} · ${p.display_name}`
         : `@${p.handle}`
       : UNKNOWN_PERSON;
-    return { userId: g.user_id, label, role: roleText(g.role) };
+    return { userId: g.user_id, handle: p ? p.handle : null, label, role: roleText(g.role) };
   });
   return rows.sort((a, b) => a.label.localeCompare(b.label));
 }

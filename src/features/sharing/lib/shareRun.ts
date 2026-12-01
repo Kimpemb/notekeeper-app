@@ -28,7 +28,7 @@ export function shareButtonState(input: {
 export type RunScreen = { kind: "done"; lines: string[] } | { kind: "failed"; text: string };
 
 /** The screen for a finished run. isRepublish: the share already existed before this run. */
-export function runScreen(outcome: PublishShareOutcome, opts: { isRepublish: boolean }): RunScreen {
+export function runScreen(outcome: PublishShareOutcome, opts: { isRepublish: boolean; addingPeople?: boolean }): RunScreen {
   if (outcome.ok) {
     return {
       kind: "done",

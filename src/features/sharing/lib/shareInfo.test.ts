@@ -16,13 +16,14 @@ describe("buildPeopleRows", () => {
       ]
     );
     expect(rows).toEqual([
-      { userId: "u2", label: "@amy · Amy Lee", role: "Can read" },
-      { userId: "u1", label: "@zed", role: "Can read" },
+      { userId: "u2", handle: "amy", label: "@amy · Amy Lee", role: "Can read" },
+      { userId: "u1", handle: "zed", label: "@zed", role: "Can read" },
     ]);
   });
   it("uses a fallback when the profile is not visible", () => {
     const rows = buildPeopleRows([{ user_id: "u9", role: "read" }], []);
     expect(rows[0].label).toBe(UNKNOWN_PERSON);
+    expect(rows[0].handle).toBeNull();
   });
   it("returns nothing for no grants", () => {
     expect(buildPeopleRows([], [{ user_id: "u1", handle: "a", display_name: null }])).toEqual([]);

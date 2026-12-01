@@ -17,7 +17,9 @@ import { publishAndShare } from "@/features/sharing/lib/publishShare";
 import { runScreen, shareButtonState, type RunScreen } from "@/features/sharing/lib/shareRun";
 import { classifyError } from "@/features/sync/lib/classifyError";
 import { loadShareInfo } from "@/features/sharing/lib/shareInfoLive";
-import { activeStateLine, type ShareInfo } from "@/features/sharing/lib/shareInfo";
+import { activeStateLine, type PersonRow, type ShareInfo } from "@/features/sharing/lib/shareInfo";
+import { grantAccess, revokeAccess } from "@/features/sharing/lib/shareGrantsLive";
+import { addedLine, removeConfirmText, removedLine } from "@/features/sharing/lib/shareManage";
 import type { PreviewSummary } from "@/features/sharing/lib/sharePreview";
 import {
   checkAfterLookup,
@@ -47,6 +49,10 @@ export function ShareDialog({ noteId, onClose }: Props) {
   const [info, setInfo] = useState<ShareInfo | null>(null);
   const [result, setResult] = useState<RunScreen | null>(null);
   const workingRef = useRef(false);
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<PersonRow | null>(null);
+  const [manageBusy, setManageBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -96,6 +102,71 @@ export function ShareDialog({ noteId, onClose }: Props) {
       screen = runScreen(outcome, { isRepublish });
     } catch (err) {
       console.warn("[share] run failed:", err);
+      screen = { kind: "failed", text: classifyError(err, "apply").text };
+    }
+    workingRef.current = false;
+    setWorking(false);
+    setResult(screen);
+  }
+
+  async function refreshInfo() {
+    const next = await loadShareInfo(noteId);
+    setInfo(next);
+  }
+
+  /** Reopened screen: look up a handle and give that person read access (no publish, D-E). */
+  async function grantPerson() {
+    if (info?.kind !== "active" || lookupBusy || manageBusy) return;
+    const existing: Person[] = info.people
+      .filter((p) => p.handle !== null)
+      .map((p) => ({ userId: p.userId, handle: p.handle as string, displayName: null }));
+    const pre = checkBeforeLookup(input, existing);
+    if (pre.kind === "reject") { setFieldError(pre.text); return; }
+    if (pre.kind === "ignore") { setInput(""); setFieldError(null); return; }
+    setLookupBusy(true);
+    setFieldError(null);
+    const { profile, error } = await lookupHandle(pre.handle);
+    setLookupBusy(false);
+    if (error) { setFieldError(error); return; }
+    const post = checkAfterLookup(pre.handle, profile, { selfUserId: myId, added: existing });
+    if (post.kind === "reject") { setFieldError(post.text); return; }
+    if (post.kind === "ignore") { setInput(""); return; }
+    setManageBusy(true);
+    const r = await grantAccess(info.rootCopyId, post.person.userId);
+    if (!r.ok) { setManageBusy(false); setFieldError(r.text); return; }
+    setNotice(addedLine(post.person.handle));
+    setInput("");
+    setAdding(false);
+    await refreshInfo();
+    setManageBusy(false);
+  }
+
+  async function removeConfirmed() {
+    if (info?.kind !== "active" || !removing || manageBusy) return;
+    const who = removing;
+    setManageBusy(true);
+    setFieldError(null);
+    const r = await revokeAccess(info.rootCopyId, who.userId);
+    if (!r.ok) { setManageBusy(false); setFieldError(r.text); setRemoving(null); return; }
+    setNotice(removedLine(who.handle));
+    setRemoving(null);
+    await refreshInfo();
+    setManageBusy(false);
+  }
+
+  /** Reopened screen: publish again. Passes no one new: people are added with "Add people". */
+  async function publishAgain() {
+    if (workingRef.current || manageBusy) return;
+    workingRef.current = true;
+    setWorking(true);
+    setFieldError(null);
+    setNotice(null);
+    let screen: RunScreen;
+    try {
+      const outcome = await publishAndShare(noteId, { userIds: [] });
+      screen = runScreen(outcome, { isRepublish: true, addingPeople: false });
+    } catch (err) {
+      console.warn("[share] publish again failed:", err);
       screen = { kind: "failed", text: classifyError(err, "apply").text };
     }
     workingRef.current = false;
@@ -163,6 +234,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
           {state.kind === "ready" && !working && result === null && info?.kind === "active" && (
             <>
               <p className="text-sm text-idemora-text-muted leading-relaxed">{activeStateLine(info)}</p>
+              {notice && <p className="text-xs text-idemora-text-muted mt-2">{notice}</p>}
               <p className="text-xs font-medium text-idemora-text-muted mt-4 mb-1.5">People with access</p>
               {info.people.length === 0 ? (
                 <p className="text-xs text-idemora-text-muted">No one yet.</p>
@@ -171,11 +243,78 @@ export function ShareDialog({ noteId, onClose }: Props) {
                   {info.people.map((p) => (
                     <li key={p.userId} className="flex items-center justify-between text-sm text-idemora-text-normal">
                       <span className="break-all">{p.label}</span>
-                      <span className="ml-3 shrink-0 text-xs text-idemora-text-muted">{p.role}</span>
+                      <span className="ml-3 flex shrink-0 items-center gap-2">
+                        <span className="text-xs text-idemora-text-muted">{p.role}</span>
+                        <button
+                          onClick={() => { setRemoving(p); setFieldError(null); setNotice(null); }}
+                          disabled={manageBusy}
+                          aria-label={`Remove ${p.label}`}
+                          className="text-idemora-text-muted hover:text-idemora-text-normal disabled:opacity-40"
+                        >
+                          &times;
+                        </button>
+                      </span>
                     </li>
                   ))}
                 </ul>
               )}
+              {removing && (
+                <div className="mt-3 rounded-md border border-idemora-border bg-idemora-bg-secondary p-3">
+                  <p className="text-sm text-idemora-text-normal leading-relaxed">{removeConfirmText(removing.handle)}</p>
+                  <div className="mt-2 flex justify-end gap-2">
+                    <button
+                      onClick={() => setRemoving(null)}
+                      disabled={manageBusy}
+                      className="px-3 py-1.5 rounded-md text-sm text-idemora-text-muted hover:text-idemora-text-normal disabled:opacity-40"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={() => void removeConfirmed()}
+                      disabled={manageBusy}
+                      className="px-3 py-1.5 rounded-md text-sm text-white bg-red-600 hover:bg-red-500 disabled:opacity-40"
+                    >
+                      {manageBusy ? "Removing\u2026" : "Remove"}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {!adding && !removing && (
+                <button
+                  onClick={() => { setAdding(true); setFieldError(null); setNotice(null); }}
+                  className="mt-3 text-xs text-blue-400 hover:text-blue-300"
+                >
+                  Add people
+                </button>
+              )}
+              {adding && !removing && (
+                <div className="mt-3">
+                  <div className="flex gap-2">
+                    <input
+                      value={input}
+                      onChange={(e) => { setInput(e.target.value); setFieldError(null); }}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void grantPerson(); } }}
+                      placeholder="Add a person by @handle"
+                      autoFocus
+                      className="flex-1 px-3 py-2 rounded-md text-sm bg-idemora-bg-secondary border border-idemora-border text-idemora-text-normal outline-none focus:border-blue-500/50"
+                    />
+                    <button
+                      onClick={() => void grantPerson()}
+                      disabled={lookupBusy || manageBusy || input.trim() === ""}
+                      className="px-3 py-2 rounded-md text-sm text-idemora-text-normal bg-idemora-bg-secondary border border-idemora-border hover:border-blue-500/40 disabled:opacity-40"
+                    >
+                      {lookupBusy || manageBusy ? "Adding\u2026" : "Add"}
+                    </button>
+                  </div>
+                  <button
+                    onClick={() => { setAdding(false); setInput(""); setFieldError(null); }}
+                    className="mt-1.5 text-xs text-idemora-text-muted hover:text-idemora-text-normal"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+              {fieldError && <p className="text-xs text-red-400 mt-1.5">{fieldError}</p>}
             </>
           )}
           {state.kind === "ready" && !working && result === null && info?.kind === "none" && (
@@ -255,6 +394,15 @@ export function ShareDialog({ noteId, onClose }: Props) {
               className="px-4 py-2 rounded-md text-sm text-idemora-text-normal bg-idemora-bg-secondary border border-idemora-border hover:border-blue-500/40"
             >
               Try again
+            </button>
+          )}
+          {state.kind === "ready" && !working && result === null && info?.kind === "active" && (
+            <button
+              onClick={() => void publishAgain()}
+              disabled={manageBusy || removing !== null}
+              className="px-4 py-2 rounded-md text-sm text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600"
+            >
+              Publish again
             </button>
           )}
           {state.kind === "ready" && !working && result === null && info?.kind === "none" && (

@@ -88,13 +88,17 @@ export type ShareFailureInput =
  * old and new copies after a partial push. share_note did not run, so people added in the same
  * run have not been given access.
  */
-export function failureText(f: ShareFailureInput, opts: { isRepublish: boolean }): string {
+export function failureText(
+  f: ShareFailureInput,
+  opts: { isRepublish: boolean; addingPeople?: boolean }
+): string {
   if (f.reason === "push_incomplete") {
     const n = f.notSent.length;
     const head = `${noun(n, "note", "notes")} could not be sent.`;
-    return opts.isRepublish
-      ? `${head} Readers may see a mix of old and new copies. Try again. Anyone you just added has not been given access yet.`
-      : `${head} Nothing was shared yet. Try again.`;
+    if (!opts.isRepublish) return `${head} Nothing was shared yet. Try again.`;
+    return opts.addingPeople === false
+      ? `${head} Readers may see a mix of old and new copies. Try again.`
+      : `${head} Readers may see a mix of old and new copies. Try again. Anyone you just added has not been given access yet.`;
   }
   if (f.reason === "share_failed") return shareErrorText(f.error);
   return REFUSAL_TEXT[f.reason];
