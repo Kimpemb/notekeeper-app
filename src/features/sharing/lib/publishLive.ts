@@ -20,6 +20,7 @@ import {
   extractNoteLinkIdsFromJson,
   getAllNotes,
   getTrashedNotes,
+  trashNote,
 } from "@/features/notes/db/queries";
 import { writeBlockRevisionSnapshot } from "@/features/notes/lib/blockRevisioning";
 import { tryLockNote } from "@/features/sync/lib/noteLock";
@@ -39,8 +40,16 @@ import {
   type ExistingCopy,
   type WriteTally,
 } from "@/features/sharing/lib/publishWrite";
+import { findOrphanCopies, orphanTops, type StoredLink } from "@/features/sharing/lib/shareActionsCore";
 
 type OkPlan = Extract<PublishPlanResult, { ok: true }>;
+
+export interface OrphanResult {
+  /** Copy ids moved to the trash by this publish (tops of orphan subtrees first). Push these. */
+  trashed: string[];
+  /** Orphan copy ids left alone this time (open, locked, or other copies were not written). Publish again. */
+  busy: string[];
+}
 
 export type PublishOutcome =
   | { ok: false; reason: PublishRefusal | "not_signed_in" }
@@ -53,6 +62,7 @@ export type PublishOutcome =
       incomplete: boolean;
       /** Container id first, then every copy id, parents before children. The push order (4.3). */
       pushOrder: string[];
+      orphans: OrphanResult;
     };
 
 /** Light columns for every note; content only for the subtree under rootId. */
@@ -198,6 +208,63 @@ async function writeCopies(plan: OkPlan): Promise<WriteTally> {
   return tally;
 }
 
+/**
+ * Copies whose source left the tree (excluded, trashed, purged or moved out) go to the trash, so
+ * readers lose them at once. The top of each orphan subtree is first moved under the container:
+ * the server's share_note refuses a tree that contains a trashed note, and a trashed copy left
+ * in the tree would block every later publish. Does nothing while any planned copy was not
+ * written, because such a copy may still hang under an orphan and would be trashed with it.
+ */
+async function trashOrphans(plan: OkPlan, tally: WriteTally): Promise<OrphanResult> {
+  const db = await getDb();
+  const stored = await db.select<StoredLink[]>(
+    `SELECT copy_note_id, source_note_id FROM publish_links WHERE root_copy_id = $1`,
+    [plan.rootCopyId]
+  );
+  const orphanIds = findOrphanCopies(stored, plan.notes.map((n) => n.copyId));
+  if (orphanIds.length === 0) return { trashed: [], busy: [] };
+  if (tally.skippedBusy.length > 0 || tally.skippedTrash.length > 0) return { trashed: [], busy: orphanIds };
+
+  const rows: { id: string; parent_id: string | null }[] = [];
+  for (let i = 0; i < orphanIds.length; i += 200) {
+    const part = orphanIds.slice(i, i + 200);
+    const marks = part.map((_, k) => `$${k + 1}`).join(",");
+    rows.push(
+      ...(await db.select<{ id: string; parent_id: string | null }[]>(
+        `SELECT id, parent_id FROM notes WHERE id IN (${marks}) AND deleted_at IS NULL`,
+        part
+      ))
+    );
+  }
+  if (rows.length === 0) return { trashed: [], busy: [] };
+  if (rows.some((r) => isNoteOpen(r.id))) return { trashed: [], busy: orphanIds };
+
+  const tops = orphanTops(rows);
+  const releases: Array<() => void> = [];
+  try {
+    for (const id of tops) {
+      const release = tryLockNote(id, "reconcile");
+      if (!release) return { trashed: [], busy: orphanIds };
+      releases.push(release);
+    }
+    for (const id of tops) {
+      await updateNote(id, { parent_id: plan.container.id });
+      await trashNote(id);
+    }
+  } finally {
+    for (const release of releases) release();
+  }
+
+  try {
+    const [notes, trashedNotes] = await Promise.all([getAllNotes(), getTrashedNotes()]);
+    useNoteStore.setState({ notes, trashedNotes });
+  } catch (err) {
+    console.warn("[publish] store refresh failed:", err);
+  }
+  const topSet = new Set(tops);
+  return { trashed: [...tops, ...rows.map((r) => r.id).filter((id) => !topSet.has(id))], busy: [] };
+}
+
 /** Publish all: rebuild the whole copy tree under the "Published" container from the source. */
 export async function publishAll(rootId: string): Promise<PublishOutcome> {
   const session = useSyncStore.getState().session;
@@ -217,17 +284,26 @@ export async function publishAll(rootId: string): Promise<PublishOutcome> {
   if (!plan.ok) return { ok: false, reason: plan.reason };
 
   const tally = await writeCopies(plan);
+  const orphans = await trashOrphans(plan, tally);
 
   // Record after the notes exist. If some copies were skipped as busy, the mirror still lists
   // them (they exist); their block map may lag until the next publish rewrites them.
-  await recordPublish({ plan, ownerId, sourceRootId: rootId, sourceRevisions: revisions, now: Date.now() });
+  await recordPublish({
+    plan,
+    ownerId,
+    sourceRootId: rootId,
+    sourceRevisions: revisions,
+    now: Date.now(),
+    keepLinks: new Set(orphans.busy),
+  });
 
   return {
     ok: true,
     rootCopyId: plan.rootCopyId,
     tally,
     skipped: plan.skipped,
-    incomplete: tally.skippedBusy.length + tally.skippedTrash.length > 0,
+    incomplete: tally.skippedBusy.length + tally.skippedTrash.length + orphans.busy.length > 0,
     pushOrder: [plan.container.id, ...plan.notes.map((n) => n.copyId)],
+    orphans,
   };
 }

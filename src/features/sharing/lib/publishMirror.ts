@@ -83,14 +83,18 @@ export async function loadPublishState(db?: MirrorDb): Promise<PublishState> {
 
   const links = new Map<string, string>();
   for (const r of await d.select<{ source_note_id: string; copy_note_id: string }[]>(
-    `SELECT source_note_id, copy_note_id FROM publish_links`
+    `SELECT source_note_id, copy_note_id FROM publish_links
+     WHERE root_copy_id IN (SELECT root_copy_id FROM publish_shares WHERE state = 'linked')`
   )) {
     links.set(r.source_note_id, r.copy_note_id);
   }
 
   const blocks = new Map<string, string>();
   for (const r of await d.select<{ source_block_id: string; copy_block_id: string }[]>(
-    `SELECT source_block_id, copy_block_id FROM publish_block_map`
+    `SELECT source_block_id, copy_block_id FROM publish_block_map
+     WHERE copy_note_id IN (
+       SELECT copy_note_id FROM publish_links
+       WHERE root_copy_id IN (SELECT root_copy_id FROM publish_shares WHERE state = 'linked'))`
   )) {
     blocks.set(r.source_block_id, r.copy_block_id);
   }
@@ -110,6 +114,8 @@ export interface RecordPublishInput {
   sourceRevisions?: ReadonlyMap<string, number>;
   /** Unix ms; a parameter so tests are deterministic. */
   now: number;
+  /** Copy ids to keep even though the plan lacks them (orphans that could not be trashed yet). */
+  keepLinks?: ReadonlySet<string>;
 }
 
 /**
@@ -119,7 +125,7 @@ export interface RecordPublishInput {
  */
 export async function recordPublish(input: RecordPublishInput, db?: MirrorDb): Promise<void> {
   const d: MirrorDb = db ?? (await getDb());
-  const { plan, ownerId, sourceRootId, sourceRevisions, now } = input;
+  const { plan, ownerId, sourceRootId, sourceRevisions, now, keepLinks } = input;
   const rootCopyId = plan.rootCopyId;
 
   await d.execute(
@@ -168,7 +174,7 @@ export async function recordPublish(input: RecordPublishInput, db?: MirrorDb): P
     )
   )
     .map((r) => r.copy_note_id)
-    .filter((id) => !keptCopyIds.has(id));
+    .filter((id) => !keptCopyIds.has(id) && !keepLinks?.has(id));
   for (const part of chunks(staleLinks, CHUNK)) {
     const marks = valuesPlaceholders(part.length, 1).replace(/[()]/g, "");
     await d.execute(`DELETE FROM publish_links WHERE copy_note_id IN (${marks})`, part);

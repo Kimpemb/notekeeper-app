@@ -50,7 +50,11 @@ export async function publishAndShare(
   const published = await publishAll(rootId);
   if (!published.ok) return published;
 
-  const run = await pushInOrder(published.pushOrder, (id) => pushToHostedSync(id), sleep);
+  const run = await pushInOrder(
+    [...published.pushOrder, ...published.orphans.trashed],
+    (id) => pushToHostedSync(id),
+    sleep
+  );
   if (run.failed.length > 0) {
     return { ok: false, reason: "push_incomplete", published, notSent: run.failed.map((f) => f.id) };
   }
