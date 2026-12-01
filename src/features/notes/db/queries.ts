@@ -12,6 +12,7 @@ import {
 } from "@/features/notes/similarity/similarityUtils";
 import { chunkDocument, type SourceType } from "@/features/ai/lib/search/chunker";
 import { isAIHidden } from "@/features/notes/lib/aiHidden";
+import { notCopySql } from "@/features/sharing/lib/copyHidden";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -1053,6 +1054,7 @@ export async function searchNotes(query: string, limit = 20): Promise<SearchResu
         JOIN notes n ON n.id = f.id
         WHERE notes_fts MATCH $1
           AND n.deleted_at IS NULL
+          AND ${notCopySql("n.id")}
         ORDER BY rank
         LIMIT $3`,
         [ftsMatch, bare, limit]
@@ -1078,6 +1080,7 @@ export async function searchNotes(query: string, limit = 20): Promise<SearchResu
        FROM notes
        WHERE title LIKE $1 ESCAPE '\\'
          AND deleted_at IS NULL
+         AND ${notCopySql("notes.id")}
        ORDER BY length(title)
        LIMIT $2`,
       [likePattern, limit]
@@ -1105,6 +1108,7 @@ export async function searchNotes(query: string, limit = 20): Promise<SearchResu
        FROM notes
        WHERE plaintext LIKE $1 ESCAPE '\\'
          AND deleted_at IS NULL
+         AND ${notCopySql("notes.id")}
        ORDER BY updated_at DESC
        LIMIT $2`,
       [rawPattern, limit * 3]
@@ -1132,6 +1136,7 @@ export async function searchNotes(query: string, limit = 20): Promise<SearchResu
        FROM notes
        WHERE tags LIKE $1 ESCAPE '\\'
          AND deleted_at IS NULL
+         AND ${notCopySql("notes.id")}
        LIMIT $2`,
       [likePattern, limit - results.length]
     );
@@ -1159,6 +1164,7 @@ export async function searchNotes(query: string, limit = 20): Promise<SearchResu
        FROM notes
        WHERE frontmatter LIKE $1 ESCAPE '\\'
          AND deleted_at IS NULL
+         AND ${notCopySql("notes.id")}
        LIMIT $2`,
       [likePattern, limit - results.length]
     );
@@ -1192,6 +1198,7 @@ export async function searchNotes(query: string, limit = 20): Promise<SearchResu
        FROM notes
        WHERE (title LIKE $1 ESCAPE '\\' OR plaintext LIKE $1 ESCAPE '\\')
          AND deleted_at IS NULL
+         AND ${notCopySql("notes.id")}
        LIMIT $2`,
       [likePattern, limit - results.length]
     );
@@ -2068,6 +2075,7 @@ export async function searchBlocks(
     WHERE notes_fts MATCH $1
       AND n.id != $2
       AND n.deleted_at IS NULL
+      AND ${notCopySql("n.id")}
     ORDER BY rank
     LIMIT $3`,
     [sanitized, excludeNoteId, limit]

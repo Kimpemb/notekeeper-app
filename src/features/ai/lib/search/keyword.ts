@@ -5,6 +5,7 @@
 // Returns results with BM25 scores that SQLite computes natively.
 
 import { getDb } from "@/features/notes/db/client"
+import { notCopySql } from "@/features/sharing/lib/copyHidden"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -61,6 +62,7 @@ export async function keywordSearch(
          rank
        FROM blocks_fts bf
        WHERE blocks_fts MATCH $1
+         AND ${notCopySql("bf.note_id")}
        ORDER BY rank
        LIMIT $2`,
       [sanitized, topK]
@@ -97,6 +99,7 @@ export async function keywordSearch(
        JOIN notes n ON n.id = f.id
        WHERE notes_fts MATCH $1
          AND n.deleted_at IS NULL
+         AND ${notCopySql("n.id")}
        ORDER BY rank
        LIMIT $2`,
       [sanitized, topK]
