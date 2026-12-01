@@ -19,7 +19,15 @@ import { classifyError } from "@/features/sync/lib/classifyError";
 import { loadShareInfo } from "@/features/sharing/lib/shareInfoLive";
 import { activeStateLine, type PersonRow, type ShareInfo } from "@/features/sharing/lib/shareInfo";
 import { grantAccess, revokeAccess } from "@/features/sharing/lib/shareGrantsLive";
-import { addedLine, removeConfirmText, removedLine } from "@/features/sharing/lib/shareManage";
+import {
+  addedLine,
+  END_CONFIRM_TEXT,
+  END_DONE_LINE,
+  removeConfirmText,
+  removedLine,
+  type EndKind,
+} from "@/features/sharing/lib/shareManage";
+import { endShare } from "@/features/sharing/lib/shareEndLive";
 import type { PreviewSummary } from "@/features/sharing/lib/sharePreview";
 import {
   checkAfterLookup,
@@ -53,6 +61,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
   const [removing, setRemoving] = useState<PersonRow | null>(null);
   const [manageBusy, setManageBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [confirmEnd, setConfirmEnd] = useState<EndKind | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -152,6 +161,23 @@ export function ShareDialog({ noteId, onClose }: Props) {
     setRemoving(null);
     await refreshInfo();
     setManageBusy(false);
+  }
+
+  /** Unlink or Stop sharing, after the inline confirmation. The dialog stays open on the form. */
+  async function endConfirmed() {
+    if (info?.kind !== "active" || !confirmEnd || manageBusy) return;
+    const kind = confirmEnd;
+    setManageBusy(true);
+    setFieldError(null);
+    const r = await endShare(kind, info.rootCopyId);
+    setManageBusy(false);
+    setConfirmEnd(null);
+    if (!r.ok) { setFieldError(r.text); return; }
+    setNotice(END_DONE_LINE[kind]);
+    setAdding(false);
+    setInput("");
+    setPeople([]);
+    setInfo({ kind: "none" });
   }
 
   /** Reopened screen: publish again. Passes no one new: people are added with "Add people". */
@@ -315,10 +341,54 @@ export function ShareDialog({ noteId, onClose }: Props) {
                 </div>
               )}
               {fieldError && <p className="text-xs text-red-400 mt-1.5">{fieldError}</p>}
+              {confirmEnd && (
+                <div className="mt-3 rounded-md border border-idemora-border bg-idemora-bg-secondary p-3">
+                  <p className="text-sm text-idemora-text-normal leading-relaxed">{END_CONFIRM_TEXT[confirmEnd]}</p>
+                  <div className="mt-2 flex justify-end gap-2">
+                    <button
+                      onClick={() => setConfirmEnd(null)}
+                      disabled={manageBusy}
+                      className="px-3 py-1.5 rounded-md text-sm text-idemora-text-muted hover:text-idemora-text-normal disabled:opacity-40"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={() => void endConfirmed()}
+                      disabled={manageBusy}
+                      className={
+                        confirmEnd === "stop"
+                          ? "px-3 py-1.5 rounded-md text-sm text-white bg-red-600 hover:bg-red-500 disabled:opacity-40"
+                          : "px-3 py-1.5 rounded-md text-sm text-idemora-text-normal bg-idemora-bg-primary border border-idemora-border hover:border-blue-500/40 disabled:opacity-40"
+                      }
+                    >
+                      {manageBusy ? "Working\u2026" : confirmEnd === "stop" ? "Stop sharing" : "Unlink"}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {!confirmEnd && !removing && !adding && (
+                <div className="mt-4 flex gap-4 text-xs">
+                  <button
+                    onClick={() => { setConfirmEnd("unlink"); setFieldError(null); setNotice(null); }}
+                    disabled={manageBusy}
+                    className="text-idemora-text-muted hover:text-idemora-text-normal disabled:opacity-40"
+                  >
+                    Unlink
+                  </button>
+                  <button
+                    onClick={() => { setConfirmEnd("stop"); setFieldError(null); setNotice(null); }}
+                    disabled={manageBusy}
+                    className="text-red-400 hover:text-red-300 disabled:opacity-40"
+                  >
+                    Stop sharing
+                  </button>
+                </div>
+              )}
             </>
           )}
           {state.kind === "ready" && !working && result === null && info?.kind === "none" && (
             <>
+              {notice && <p className="text-sm text-idemora-text-normal leading-relaxed mb-3">{notice}</p>}
               <p className="text-sm text-idemora-text-muted leading-relaxed">
                 This note and everything under it. Readers get a read-only copy. Your own note stays yours.
               </p>
@@ -399,7 +469,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
           {state.kind === "ready" && !working && result === null && info?.kind === "active" && (
             <button
               onClick={() => void publishAgain()}
-              disabled={manageBusy || removing !== null}
+              disabled={manageBusy || removing !== null || confirmEnd !== null}
               className="px-4 py-2 rounded-md text-sm text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600"
             >
               Publish again

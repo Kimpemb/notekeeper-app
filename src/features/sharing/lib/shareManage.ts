@@ -36,3 +36,38 @@ export function accessErrorText(err: { message?: string; code?: string | null })
   if (err.code === "23514") return "Something went wrong while sharing. Try again.";
   return null;
 }
+
+// ---------------------------------------------------------------- ending a share (5.5b-2)
+
+export type EndKind = "unlink" | "stop";
+
+export const END_CONFIRM_TEXT: Record<EndKind, string> = {
+  unlink:
+    "Unlink this share? Readers keep the copy as it is, but it stops updating from your note. Publishing again later creates a new copy under Published. This can't be undone.",
+  stop:
+    "Stop sharing? Everyone loses access at once. The published copy stays in your vault, private. You can share again later.",
+};
+
+export const END_DONE_LINE: Record<EndKind, string> = {
+  unlink: "Unlinked. Readers keep the copy as it is.",
+  stop: "Sharing stopped. Nobody else can see the copy now.",
+};
+
+/**
+ * One sentence for a failed Unlink or Stop sharing, from the reason words of shareActions.ts.
+ * Returns null for server_error: the caller then words it with classifyError.
+ */
+export function endFailureText(reason: string): string | null {
+  switch (reason) {
+    case "not_signed_in":
+      return "You're signed out. Sign in under Settings, then Sync, and try again.";
+    case "not_owner":
+      return "Only the owner of a note can end a share.";
+    case "not_a_share_root":
+      return "This note is not shared any more. Close this window and open Share... again.";
+    case "not_synced":
+      return "This share is not on the server yet. Publish it first.";
+    default:
+      return null;
+  }
+}

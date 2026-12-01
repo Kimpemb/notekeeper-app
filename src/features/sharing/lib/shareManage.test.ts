@@ -1,7 +1,16 @@
 // src/features/sharing/lib/shareManage.test.ts
 
 import { describe, it, expect } from "vitest";
-import { accessErrorText, addedLine, removeConfirmText, removedLine, whoText } from "@/features/sharing/lib/shareManage";
+import {
+  accessErrorText,
+  addedLine,
+  endFailureText,
+  END_CONFIRM_TEXT,
+  END_DONE_LINE,
+  removeConfirmText,
+  removedLine,
+  whoText,
+} from "@/features/sharing/lib/shareManage";
 
 describe("shareManage wording", () => {
   it("names people by handle, with a fallback", () => {
@@ -34,5 +43,21 @@ describe("accessErrorText", () => {
   });
   it("returns null for anything else", () => {
     expect(accessErrorText({ message: "Failed to fetch" })).toBeNull();
+  });
+});
+
+describe("ending a share", () => {
+  it("has the signed-off wording", () => {
+    expect(END_CONFIRM_TEXT.unlink).toContain("This can't be undone.");
+    expect(END_CONFIRM_TEXT.stop).toContain("The published copy stays in your vault, private.");
+    expect(END_DONE_LINE.unlink).toBe("Unlinked. Readers keep the copy as it is.");
+    expect(END_DONE_LINE.stop).toBe("Sharing stopped. Nobody else can see the copy now.");
+  });
+  it("maps the failure reasons and leaves server_error to the caller", () => {
+    expect(endFailureText("not_owner")).toBe("Only the owner of a note can end a share.");
+    expect(endFailureText("not_a_share_root")).toContain("not shared any more");
+    expect(endFailureText("not_synced")).toBe("This share is not on the server yet. Publish it first.");
+    expect(endFailureText("not_signed_in")).toContain("signed out");
+    expect(endFailureText("server_error")).toBeNull();
   });
 });
