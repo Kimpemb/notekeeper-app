@@ -4,6 +4,9 @@ import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useUIStore } from "@/features/ui/store/useUIStore";
 import { ConfirmModal } from "@/features/ui/components/ConfirmModal";
 import { MoveNoteModal } from "@/features/ui/components/MoveNoteModal";
+import { ShareDialog } from "@/features/sharing/components/ShareDialog";
+import { useCopyIdStore } from "@/features/sharing/store/useCopyIdStore";
+import { canOfferShare } from "@/features/sharing/lib/shareEligibility";
 import type { Note, BookmarkGroup } from "@/types";
 
 type SortOrder = 
@@ -22,6 +25,7 @@ type ContextItemId =
   | "rename"
   | "pin"
   | "bookmark"
+  | "share"
   | "move"
   | "rag-exclude"
   | "trash";
@@ -178,6 +182,8 @@ export function NoteTreeItem({
   const multiCount = useUIStore((s) => (s.selectedNoteIds.has(noteId) ? s.selectedNoteIds.size : 0));
   const [moveOpen, setMoveOpen]               = useState(false);
   const [ragExcludeOpen, setRagExcludeOpen]   = useState(false);
+  const [shareOpen, setShareOpen]             = useState(false);
+  const copyIds = useCopyIdStore((s) => s.ids);
   const [focusedItem, setFocusedItem] = useState<ContextItemId>("new-sub-note");
   
   // ─── Group picker state ───────────────────────────────────────────────────
@@ -225,11 +231,27 @@ export function NoteTreeItem({
   const isExpanded  = expandedNodes.has(noteId);
   const hasChildren = children.length > 0;
   const isRoot      = note?.parent_id === null;
+  const canShare    = canOfferShare({
+    sourceType: note?.source_type,
+    isCanvas: note?.is_canvas,
+    isCopy: copyIds.has(noteId),
+    deleted: note?.deleted_at != null,
+  });
   const isFocused   = focusedNoteId === noteId;
 
-  const navItems: ContextItemId[] = isRoot
-    ? ["new-sub-note", "open-in-new-tab", "open-in-split", "open-in-local-graph", "rename", "pin", "bookmark", "rag-exclude", "move", "trash"]
-    : ["new-sub-note", "open-in-new-tab", "open-in-split", "open-in-local-graph", "rename", "bookmark", "rag-exclude", "move", "trash"];
+  const navItems: ContextItemId[] = [
+    "new-sub-note", "open-in-new-tab", "open-in-split", "open-in-local-graph", "rename",
+    ...(isRoot ? (["pin"] as ContextItemId[]) : []),
+    "bookmark",
+    ...(canShare ? (["share"] as ContextItemId[]) : []),
+    "rag-exclude", "move", "trash",
+  ];
+
+  // The copy ids (published copies and the Published container) are read from the local mirror
+  // once; every row asks, the store ignores repeats.
+  useEffect(() => {
+    if (!useCopyIdStore.getState().loaded) void useCopyIdStore.getState().load();
+  }, []);
 
   useEffect(() => {
     if (!contextMenu) return;
@@ -308,6 +330,10 @@ export function NoteTreeItem({
           setPendingBookmarkTitle(note?.title ?? "Untitled");
           setShowGroupPicker(true);
         }
+        break;
+      case "share":
+        setContextMenu(null);
+        setShareOpen(true);
         break;
       case "move":
         setContextMenu(null);
@@ -575,6 +601,9 @@ export function NoteTreeItem({
             onHover={() => setFocusedItem("bookmark")} 
             onClick={() => triggerItem("bookmark")} 
           />
+          {canShare && (
+            <CtxItem label="Share..." id="share" focused={focusedItem === "share"} onHover={() => setFocusedItem("share")} onClick={() => triggerItem("share")} />
+          )}
           <div className="my-1 border-t border-idemora-border" />
           <CtxItem
             label={isRagExcluded ? "Include in search" : "Exclude from search"}
@@ -592,6 +621,10 @@ export function NoteTreeItem({
 
       {moveOpen && (
         <MoveNoteModal open={moveOpen} noteId={noteId} onClose={() => setMoveOpen(false)} />
+      )}
+
+      {shareOpen && (
+        <ShareDialog noteId={noteId} onClose={() => setShareOpen(false)} />
       )}
 
       {hasChildren && isExpanded && (
