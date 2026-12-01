@@ -11,6 +11,14 @@ import { useSyncStore } from "@/features/sync/store/useSyncStore";
 import { isVaultGateOpen } from "@/features/sync/lib/vaultGate";
 import { BLOCKED_TEXT } from "@/features/sharing/lib/shareDialogText";
 import { dialogGate, type GateState } from "@/features/sharing/lib/shareEligibility";
+import { lookupHandle } from "@/features/sharing/lib/handlesLive";
+import {
+  checkAfterLookup,
+  checkBeforeLookup,
+  personLabel,
+  removePerson,
+  type Person,
+} from "@/features/sharing/lib/sharePeople";
 
 interface Props {
   noteId: string;
@@ -22,6 +30,11 @@ export function ShareDialog({ noteId, onClose }: Props) {
   const signedIn = useSyncStore((s) => s.session !== null);
   const [gate, setGate] = useState<GateState>("checking");
   const downOnBackdrop = useRef(false);
+  const myId = useSyncStore((s) => s.session?.user.id ?? null);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [input, setInput] = useState("");
+  const [lookupBusy, setLookupBusy] = useState(false);
+  const [fieldError, setFieldError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -40,6 +53,22 @@ export function ShareDialog({ noteId, onClose }: Props) {
   }, [onClose]);
 
   const state = dialogGate({ signedIn, gate });
+
+  async function addPerson() {
+    if (lookupBusy) return;
+    const pre = checkBeforeLookup(input, people);
+    if (pre.kind === "reject") { setFieldError(pre.text); return; }
+    if (pre.kind === "ignore") { setInput(""); setFieldError(null); return; }
+    setLookupBusy(true);
+    setFieldError(null);
+    const { profile, error } = await lookupHandle(pre.handle);
+    setLookupBusy(false);
+    if (error) { setFieldError(error); return; }
+    const post = checkAfterLookup(pre.handle, profile, { selfUserId: myId, added: people });
+    if (post.kind === "reject") { setFieldError(post.text); return; }
+    if (post.kind === "add") setPeople((list) => [...list, post.person]);
+    setInput("");
+  }
 
   return (
     <div
@@ -62,9 +91,49 @@ export function ShareDialog({ noteId, onClose }: Props) {
             <p className="text-sm text-idemora-text-muted leading-relaxed">{BLOCKED_TEXT[state.blocked]}</p>
           )}
           {state.kind === "ready" && (
-            <p className="text-sm text-idemora-text-muted leading-relaxed">
-              This note and everything under it. Readers get a read-only copy. Your own note stays yours.
-            </p>
+            <>
+              <p className="text-sm text-idemora-text-muted leading-relaxed">
+                This note and everything under it. Readers get a read-only copy. Your own note stays yours.
+              </p>
+              <p className="text-xs font-medium text-idemora-text-muted mt-4 mb-1.5">People</p>
+              {people.length > 0 && (
+                <ul className="flex flex-wrap gap-1.5 mb-2">
+                  {people.map((p) => (
+                    <li
+                      key={p.userId}
+                      className="flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full text-xs text-idemora-text-normal bg-idemora-bg-secondary border border-idemora-border"
+                    >
+                      <span>{personLabel(p)}</span>
+                      <button
+                        onClick={() => setPeople((list) => removePerson(list, p.userId))}
+                        aria-label={`Remove ${personLabel(p)}`}
+                        className="text-idemora-text-muted hover:text-idemora-text-normal"
+                      >
+                        &times;
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex gap-2">
+                <input
+                  value={input}
+                  onChange={(e) => { setInput(e.target.value); setFieldError(null); }}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void addPerson(); } }}
+                  placeholder="Add people by @handle"
+                  autoFocus
+                  className="flex-1 px-3 py-2 rounded-md text-sm bg-idemora-bg-secondary border border-idemora-border text-idemora-text-normal outline-none focus:border-blue-500/50"
+                />
+                <button
+                  onClick={() => void addPerson()}
+                  disabled={lookupBusy || input.trim() === ""}
+                  className="px-3 py-2 rounded-md text-sm text-idemora-text-normal bg-idemora-bg-secondary border border-idemora-border hover:border-blue-500/40 disabled:opacity-40"
+                >
+                  {lookupBusy ? "Looking up\u2026" : "Add"}
+                </button>
+              </div>
+              {fieldError && <p className="text-xs text-red-400 mt-1.5">{fieldError}</p>}
+            </>
           )}
         </div>
         <div className="flex justify-end px-6 pb-6">
