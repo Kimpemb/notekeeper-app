@@ -25,6 +25,7 @@ import { embeddingModelId }               from "@/features/ai/lib/provider"
 import { useAIStore }                     from "@/features/ai/store/useAIStore"
 import type { ProviderName }              from "@/features/ai/store/useAIStore"
 import { waitForDb }                      from "@/features/notes/db/queries"
+import { notCopySql }                    from "@/features/sharing/lib/copyHidden"
 import { addToEmbeddingCache, warmEmbeddingCache } from "@/features/ai/lib/search/semantic"
 
 import {
@@ -281,6 +282,7 @@ async function enqueueWithPriority(modelId: string, limit: number): Promise<numb
          SELECT 1 FROM notes xn
          WHERE xn.id = nb.note_id AND COALESCE(xn.rag_excluded, 0) = 1
        )
+       AND ${notCopySql("nb.note_id")}
      ORDER BY
        CASE
          WHEN t1.tier IS NOT NULL THEN 1
@@ -377,6 +379,7 @@ export async function enqueueNoteForIndexing(noteId: string): Promise<void> {
            SELECT 1 FROM notes xn
            WHERE xn.id = nb.note_id AND COALESCE(xn.rag_excluded, 0) = 1
          )
+         AND ${notCopySql("nb.note_id")}
        ON CONFLICT(block_id) DO NOTHING`,
       [ts, modelId, noteId]
     )

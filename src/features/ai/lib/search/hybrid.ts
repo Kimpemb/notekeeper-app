@@ -20,6 +20,7 @@ import { getDb }                          from "@/features/notes/db/client"
 import { semanticSearch }                 from "@/features/ai/lib/search/semantic"
 import { rerank, type RerankInput }       from "@/features/ai/lib/search/rerank"
 import { getSurroundingBlocks }           from "@/features/notes/db/queries"
+import { notCopySql }                    from "@/features/sharing/lib/copyHidden"
 import type { ScopeFilter }               from "@/features/ai/lib/search/intentDetection"
 import { titleScopePrefixes }             from "@/features/ai/lib/search/retrievalHelpers"
 
@@ -300,6 +301,7 @@ LEFT JOIN note_title_chunks ntc ON ntc.note_id = sub.note_id
 WHERE n.deleted_at IS NULL
   AND (n.id = $${innerParamIdx} OR n.title NOT LIKE 'Untitled%')
   AND nb.source_type NOT IN ('memory_warm', 'memory_cold')
+  AND ${notCopySql("n.id")}
   ${outerScopeClause.sql}
   LIMIT ${topK}`,
   [...innerParams, currentNoteId ?? "", ...outerScopeClause.params]
@@ -331,6 +333,7 @@ WHERE n.deleted_at IS NULL
          JOIN notes n ON n.id = ntc.note_id
          WHERE ntc.title LIKE $1
            AND n.deleted_at IS NULL
+           AND ${notCopySql("n.id")}
          LIMIT $2`,
         [`%${query.replace(/['"*^()]/g, " ").trim()}%`, Math.floor(topK / 2)]
       )
@@ -453,7 +456,8 @@ async function vectorPass(
            n.rag_excluded
          FROM note_blocks nb
          JOIN notes n ON n.id = nb.note_id
-         WHERE nb.block_id IN (${bPhs})`,
+         WHERE nb.block_id IN (${bPhs})
+           AND ${notCopySql("nb.note_id")}`,
         blockIds
       )
 
