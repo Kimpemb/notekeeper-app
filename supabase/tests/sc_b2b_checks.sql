@@ -68,6 +68,11 @@ begin
   perform pg_temp.mk('D3', a, 'D1');
   perform pg_temp.mk('R10', a); perform pg_temp.mk('R10c', a, 'R10');
   delete from profiles where user_id in (a, b, c);   -- real handles claimed by hand must not collide
+  -- Real publishes made on this local stack (a@test.local in the app) leave rows in the publish
+  -- tables; these checks expect none. Inside this rolled-back transaction, clear them first.
+  delete from publish_block_map where copy_note_id in (select id from notes where owner_id in (a, b, c));
+  delete from publish_links where owner_id in (a, b, c);
+  delete from publish_shares where owner_id in (a, b, c);
   insert into profiles (user_id, handle, display_name) values (a, 'alice_test', 'Alice'), (b, 'bob_test', 'Bob');
   insert into publish_shares (root_copy_id, owner_id, source_root_id) values ('R', a, 'SRC');
   insert into publish_links (copy_note_id, root_copy_id, owner_id, source_note_id) values ('CC', 'R', a, 'SRC');

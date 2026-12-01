@@ -47,6 +47,12 @@ begin
     return;
   end if;
 
+  -- Real publishes made on this local stack (a@test.local in the app) leave rows in the publish
+  -- tables; these checks expect none. Inside this rolled-back transaction, clear them first.
+  delete from publish_block_map where copy_note_id in (select id from notes where owner_id in (a, b, c));
+  delete from publish_links where owner_id in (a, b, c);
+  delete from publish_shares where owner_id in (a, b, c);
+
   -- ---------- grants (read straight from the catalog) ----------
   foreach t in array array['publish_shares', 'publish_links', 'publish_block_map'] loop
     insert into res values ('GRANT', t || ': authenticated has select, insert, update, delete',
