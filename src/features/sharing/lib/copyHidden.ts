@@ -16,8 +16,9 @@ export function notCopySql(noteIdColumn: string): string {
   }
   // Two things are hidden: a published copy (it has a link row, which stays even when the copy
   // is trashed, Q24) and the "Published" container itself (its id is in app_settings).
+  // Wrapped in parentheses so a caller that places it after OR cannot change its meaning.
   return (
-    `NOT EXISTS (SELECT 1 FROM publish_links pl_hide WHERE pl_hide.copy_note_id = ${noteIdColumn})` +
-    ` AND ${noteIdColumn} <> COALESCE((SELECT value FROM app_settings WHERE key = 'published_container_id'), '')`
+    `(NOT EXISTS (SELECT 1 FROM publish_links pl_hide WHERE pl_hide.copy_note_id = ${noteIdColumn})` +
+    ` AND ${noteIdColumn} <> COALESCE((SELECT value FROM app_settings WHERE key = 'published_container_id'), ''))`
   );
 }

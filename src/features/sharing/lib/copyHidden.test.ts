@@ -15,6 +15,11 @@ try {
 }
 
 describe("notCopySql", () => {
+  it("is wrapped in parentheses so it is safe after OR", () => {
+    const sql = notCopySql("n.id");
+    expect(sql.startsWith("(")).toBe(true);
+    expect(sql.endsWith(")")).toBe(true);
+  });
   it("builds a predicate on the given column", () => {
     expect(notCopySql("n.id")).toContain("pl_hide.copy_note_id = n.id");
   });

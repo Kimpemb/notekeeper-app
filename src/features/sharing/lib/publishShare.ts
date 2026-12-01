@@ -17,6 +17,7 @@ import { pushToHostedSync } from "@/features/sync/lib/pushToHostedSync";
 import { isVaultGateOpen } from "@/features/sync/lib/vaultGate";
 import { publishAll, type PublishOutcome } from "@/features/sharing/lib/publishLive";
 import { pushMirror } from "@/features/sharing/lib/mirrorSyncLive";
+import { flushSourceTree } from "@/features/sharing/lib/flushSourcesLive";
 import {
   mapShareError,
   pushInOrder,
@@ -36,6 +37,8 @@ export type PublishShareOutcome =
       /** False when the hosted mirror could not be updated (the share itself worked). Publish again to retry. */
       mirrorSynced: boolean;
       mirrorError: string | null;
+      /** Open source notes whose unsaved edits could not be confirmed saved before publishing (Q21). Usually empty. */
+      unflushed: string[];
     };
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -46,6 +49,9 @@ export async function publishAndShare(
 ): Promise<PublishShareOutcome> {
   // A fresh device must not push while the vault gate is closed (same rule as the drain).
   if (!(await isVaultGateOpen())) return { ok: false, reason: "sync_paused" };
+
+  // Q21: save edits still sitting in open editors, so the copy is built from what the author sees.
+  const flush = await flushSourceTree(rootId);
 
   const published = await publishAll(rootId);
   if (!published.ok) return published;
@@ -84,5 +90,6 @@ export async function publishAndShare(
     share: { notes: r.notes ?? 0, grantsAdded: r.grants_added ?? 0, grantsTotal: r.grants_total ?? 0 },
     mirrorSynced,
     mirrorError,
+    unflushed: flush.unconfirmed,
   };
 }
