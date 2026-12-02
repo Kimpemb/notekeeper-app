@@ -46,6 +46,8 @@ export function SharedWithMeView() {
   const noteStatus = useSharedReaderStore((s) => s.noteStatus);
   const note = useSharedReaderStore((s) => s.note);
   const noteErrorKind = useSharedReaderStore((s) => s.noteErrorKind);
+  const canBack = useSharedReaderStore((s) => s.backStack.length > 0);
+  const canForward = useSharedReaderStore((s) => s.forwardStack.length > 0);
 
   const [mounted, setMounted] = useState(false);
   const docScrollRef = useRef<HTMLDivElement>(null);
@@ -101,6 +103,22 @@ export function SharedWithMeView() {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [handleClose]);
+
+  // Alt+Left / Alt+Right move back and forward inside the share (6.5).
+  useEffect(() => {
+    function onNav(e: KeyboardEvent) {
+      if (!e.altKey) return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        void useSharedReaderStore.getState().back();
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        void useSharedReaderStore.getState().forward();
+      }
+    }
+    window.addEventListener("keydown", onNav, true);
+    return () => window.removeEventListener("keydown", onNav, true);
+  }, []);
 
   const selected = items.find((i) => i.rootId === selectedRootId) ?? null;
   const loading = status === "loading";
@@ -204,13 +222,32 @@ export function SharedWithMeView() {
             </h2>
             <p className="mt-1 text-sm text-idemora-text-muted">{byline}</p>
           </div>
-          {/* Reserved for the Clone button (M7, decision 221) */}
-          <div data-shared-actions className="shrink-0" />
+          {/* Back / forward inside the share, then the Clone button's reserved place (M7, decision 221) */}
+          <div data-shared-actions className="shrink-0 flex items-center gap-1">
+            <button
+              onClick={() => void useSharedReaderStore.getState().back()}
+              disabled={!canBack}
+              title="Back (Alt+Left)"
+              aria-label="Back"
+              className="w-7 h-7 flex items-center justify-center rounded-md text-idemora-text-muted hover:text-idemora-text-normal hover:bg-idemora-bg-secondary disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
+            >
+              ‹
+            </button>
+            <button
+              onClick={() => void useSharedReaderStore.getState().forward()}
+              disabled={!canForward}
+              title="Forward (Alt+Right)"
+              aria-label="Forward"
+              className="w-7 h-7 flex items-center justify-center rounded-md text-idemora-text-muted hover:text-idemora-text-normal hover:bg-idemora-bg-secondary disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
+            >
+              ›
+            </button>
+          </div>
         </div>
         <div className="mt-4">
           <SharedDocument
             content={note.content}
-            onNavigate={(id) => void useSharedReaderStore.getState().selectNote(id)}
+            onNavigate={(id) => void useSharedReaderStore.getState().visit(id)}
           />
         </div>
       </div>
@@ -275,7 +312,7 @@ export function SharedWithMeView() {
                   key={tree.id}
                   tree={tree}
                   selectedId={noteId}
-                  onSelect={(id) => void useSharedReaderStore.getState().selectNote(id)}
+                  onSelect={(id) => void useSharedReaderStore.getState().visit(id)}
                 />
               </div>
             )}

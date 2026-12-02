@@ -229,3 +229,53 @@ describe("shared reader store (6.4)", () => {
     expect(s.getState().tree?.id).toBe("r2");
   });
 });
+
+describe("shared reader history (6.5)", () => {
+  it("visit records history; back and forward walk it", async () => {
+    const s = make();
+    await s.getState().openShare("r");
+    await s.getState().visit("a");
+    await s.getState().visit("b");
+    expect(s.getState().noteId).toBe("b");
+    await s.getState().back();
+    expect(s.getState().noteId).toBe("a");
+    await s.getState().back();
+    expect(s.getState().noteId).toBe("r");
+    expect(s.getState().backStack).toEqual([]);
+    await s.getState().forward();
+    expect(s.getState().noteId).toBe("a");
+    expect(s.getState().note?.id).toBe("a");
+  });
+
+  it("a new visit clears forward", async () => {
+    const s = make();
+    await s.getState().openShare("r");
+    await s.getState().visit("a");
+    await s.getState().back();
+    await s.getState().visit("b");
+    expect(s.getState().forwardStack).toEqual([]);
+  });
+
+  it("visiting the current note changes nothing; opening a share starts clean", async () => {
+    const s = make();
+    await s.getState().openShare("r");
+    await s.getState().visit("r");
+    expect(s.getState().backStack).toEqual([]);
+    await s.getState().visit("a");
+    await s.getState().openShare("r");
+    expect(s.getState().backStack).toEqual([]);
+    expect(s.getState().forwardStack).toEqual([]);
+  });
+
+  it("refresh drops history entries that left the share", async () => {
+    let t: ShareTreeResult = treeOk;
+    const s = make({ tree: async () => t });
+    await s.getState().openShare("r");
+    await s.getState().visit("a");
+    await s.getState().visit("b");
+    t = { ok: true, tree: { ...tree, children: [{ id: "b", title: "B", children: [] }] }, updated: 2 };
+    await s.getState().refresh();
+    expect(s.getState().backStack).toEqual(["r"]);
+    expect(s.getState().noteId).toBe("b");
+  });
+});

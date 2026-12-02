@@ -29,6 +29,13 @@ export interface ReaderState {
   noteErrorKind: SharedErrorKind | null;
   treeReq: number;
   noteReq: number;
+  /** Notes visited before / after the current one (in-share history, 6.5). Memory only. */
+  backStack: string[];
+  forwardStack: string[];
+  /** A person-initiated move to a note (tree click, note link, sub-page): recorded in history. */
+  visit: (noteId: string) => Promise<void>;
+  back: () => Promise<void>;
+  forward: () => Promise<void>;
   openShare: (rootId: string) => Promise<void>;
   selectNote: (noteId: string) => Promise<void>;
   /** Reloads the tree and the note being read. */
@@ -41,6 +48,8 @@ export interface ReaderLoaders {
   tree: (rootId: string) => Promise<ShareTreeResult>;
   note: (noteId: string) => Promise<SharedNoteResult>;
 }
+
+const HISTORY_CAP = 50;
 
 const FAIL: { ok: false; reason: "error"; offline: boolean } = { ok: false, reason: "error", offline: false };
 
@@ -61,7 +70,7 @@ export function sharedReaderCreator(loaders: ReaderLoaders): StateCreator<Reader
         return true;
       }
       if (res.reason === "no_access") {
-        set({ treeStatus: "no_access", tree: null, note: null, noteId: null, noteStatus: "idle" });
+        set({ treeStatus: "no_access", tree: null, note: null, noteId: null, noteStatus: "idle", backStack: [], forwardStack: [] });
       } else {
         set({
           treeStatus: "error",
@@ -86,9 +95,42 @@ export function sharedReaderCreator(loaders: ReaderLoaders): StateCreator<Reader
       noteErrorKind: null,
       treeReq: 0,
       noteReq: 0,
+      backStack: [],
+      forwardStack: [],
+
+      visit: async (noteId) => {
+        const { noteId: cur } = get();
+        if (noteId === cur) return;
+        if (cur) set({ backStack: [...get().backStack, cur].slice(-HISTORY_CAP), forwardStack: [] });
+        await get().selectNote(noteId);
+      },
+
+      back: async () => {
+        const { backStack, noteId: cur, forwardStack } = get();
+        if (backStack.length === 0) return;
+        const target = backStack[backStack.length - 1];
+        set({
+          backStack: backStack.slice(0, -1),
+          forwardStack: cur ? [...forwardStack, cur].slice(-HISTORY_CAP) : forwardStack,
+        });
+        await get().selectNote(target);
+      },
+
+      forward: async () => {
+        const { forwardStack, noteId: cur, backStack } = get();
+        if (forwardStack.length === 0) return;
+        const target = forwardStack[forwardStack.length - 1];
+        set({
+          forwardStack: forwardStack.slice(0, -1),
+          backStack: cur ? [...backStack, cur].slice(-HISTORY_CAP) : backStack,
+        });
+        await get().selectNote(target);
+      },
 
       openShare: async (rootId) => {
         set({
+          backStack: [],
+          forwardStack: [],
           rootId,
           tree: null,
           note: null,
@@ -132,7 +174,12 @@ export function sharedReaderCreator(loaders: ReaderLoaders): StateCreator<Reader
         if (!rootId) return;
         if (!(await loadTree(rootId))) return;
         const tree = get().tree;
-        const keep = noteId && tree && collectTreeIds(tree).has(noteId) ? noteId : rootId;
+        const ids = tree ? collectTreeIds(tree) : new Set<string>();
+        set({
+          backStack: get().backStack.filter((id) => ids.has(id)),
+          forwardStack: get().forwardStack.filter((id) => ids.has(id)),
+        });
+        const keep = noteId && ids.has(noteId) ? noteId : rootId;
         await get().selectNote(keep);
       },
 
@@ -143,6 +190,8 @@ export function sharedReaderCreator(loaders: ReaderLoaders): StateCreator<Reader
 
       reset: () =>
         set({
+          backStack: [],
+          forwardStack: [],
           rootId: null,
           treeStatus: "idle",
           tree: null,
