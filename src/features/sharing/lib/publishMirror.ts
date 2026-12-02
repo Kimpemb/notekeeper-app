@@ -28,6 +28,8 @@ export interface PublishState {
   containerId: string | null;
   /** Source note id -> copy note id, across all of this vault's shares. */
   links: Map<string, string>;
+  /** Source note id -> root copy id of the linked share it belongs to. */
+  linkRoots: Map<string, string>;
   /** Source block id -> copy block id, across all of this vault's shares. */
   blocks: Map<string, string>;
 }
@@ -84,12 +86,14 @@ export async function loadPublishState(db?: MirrorDb): Promise<PublishState> {
   // A trashed copy is not reused: if its source comes back, the next publish makes a fresh copy
   // (otherwise the source would stay stuck on the trashed one). Its link row stays (Q24).
   const links = new Map<string, string>();
-  for (const r of await d.select<{ source_note_id: string; copy_note_id: string }[]>(
-    `SELECT source_note_id, copy_note_id FROM publish_links
+  const linkRoots = new Map<string, string>();
+  for (const r of await d.select<{ source_note_id: string; copy_note_id: string; root_copy_id: string }[]>(
+    `SELECT source_note_id, copy_note_id, root_copy_id FROM publish_links
      WHERE root_copy_id IN (SELECT root_copy_id FROM publish_shares WHERE state = 'linked')
        AND NOT EXISTS (SELECT 1 FROM notes tn WHERE tn.id = publish_links.copy_note_id AND tn.deleted_at IS NOT NULL)`
   )) {
     links.set(r.source_note_id, r.copy_note_id);
+    linkRoots.set(r.source_note_id, r.root_copy_id);
   }
 
   const blocks = new Map<string, string>();
@@ -103,7 +107,7 @@ export async function loadPublishState(db?: MirrorDb): Promise<PublishState> {
     blocks.set(r.source_block_id, r.copy_block_id);
   }
 
-  return { containerId, links, blocks };
+  return { containerId, links, linkRoots, blocks };
 }
 
 export async function rememberContainer(id: string): Promise<void> {

@@ -36,6 +36,7 @@ export const REFUSAL_TEXT: Record<RefusalKey, string> = {
   root_is_a_copy: "This is a published copy. Share the original note instead.",
   root_inside_published: "Notes in the Published area can't be shared again. Share the original note instead.",
   too_many_notes: "This note has more than 1,000 notes under it. Share a smaller part.",
+  overlaps_other_share: "This note, or a note under it, is already part of another share. Open that share to change it.",
   not_signed_in: "You're signed out. Sign in under Settings, then Sync, and try again.",
   sync_paused: BLOCKED_TEXT.sync_paused,
 };

@@ -110,6 +110,16 @@ describe.skipIf(DatabaseSync === null)("publishMirror (real SQL)", () => {
     expect(await listCopyNoteIds(db)).toEqual(new Set(p.notes.map((n) => n.copyId)));
   });
 
+  it("loadPublishState tells which share each linked note belongs to", async () => {
+    const db = makeDb();
+    const p = plan([note("r", null), note("c", "r")]);
+    await recordPublish({ plan: p, ownerId: "u1", sourceRootId: "r", now: 1 }, db);
+    vi.mocked(getSetting).mockResolvedValue(null);
+    const s = await loadPublishState(db);
+    expect(s.linkRoots.get("r")).toBe(p.rootCopyId);
+    expect(s.linkRoots.get("c")).toBe(p.rootCopyId);
+  });
+
   it("listCopyNoteIds also returns the stored Published container id", async () => {
     const db = makeDb();
     const p = plan([note("r", null)]);

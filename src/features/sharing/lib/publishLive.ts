@@ -279,6 +279,7 @@ export async function publishAll(rootId: string): Promise<PublishOutcome> {
     vault,
     containerId: state.containerId,
     existingLinks: state.links,
+    linkRoots: state.linkRoots,
     knownBlocks: state.blocks,
     newId: () => crypto.randomUUID(),
   });

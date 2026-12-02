@@ -19,6 +19,7 @@ export async function loadSharePreview(rootId: string): Promise<PreviewSummary> 
       vault,
       containerId: state.containerId,
       existingLinks: state.links,
+      linkRoots: state.linkRoots,
       knownBlocks: state.blocks,
       newId: () => crypto.randomUUID(),
     });

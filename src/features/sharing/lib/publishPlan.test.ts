@@ -293,3 +293,38 @@ describe("planPublish: block rows", () => {
     for (const r of p.blockRows) expect(p.blockMap.get(r.sourceBlockId)).toBe(r.copyBlockId);
   });
 });
+
+describe("planPublish: one share per note (F93)", () => {
+  const tree = () => {
+    order = 0;
+    return [note("r", null), note("c", "r"), note("g", "c")];
+  };
+
+  it("refuses a note that already sits inside another share", () => {
+    const links = new Map([["r", "kr"], ["c", "kc"], ["g", "kg"]]);
+    const roots = new Map([["r", "kr"], ["c", "kr"], ["g", "kr"]]);
+    const r = planPublish(base(tree(), { rootId: "c", containerId: "box", existingLinks: links, linkRoots: roots }));
+    expect(r).toEqual({ ok: false, reason: "overlaps_other_share" });
+  });
+
+  it("refuses a parent when a note under it already has its own share", () => {
+    const links = new Map([["c", "kc"], ["g", "kg"]]);
+    const roots = new Map([["c", "kc"], ["g", "kc"]]);
+    const r = planPublish(base(tree(), { rootId: "r", containerId: "box", existingLinks: links, linkRoots: roots }));
+    expect(r).toEqual({ ok: false, reason: "overlaps_other_share" });
+  });
+
+  it("still republishes a share at its own root", () => {
+    const links = new Map([["r", "kr"], ["c", "kc"], ["g", "kg"]]);
+    const roots = new Map([["r", "kr"], ["c", "kr"], ["g", "kr"]]);
+    const r = planPublish(base(tree(), { rootId: "r", containerId: "box", existingLinks: links, linkRoots: roots }));
+    expect(r.ok).toBe(true);
+  });
+
+  it("still republishes a child that is the root of its own share", () => {
+    const links = new Map([["c", "kc"], ["g", "kg"]]);
+    const roots = new Map([["c", "kc"], ["g", "kc"]]);
+    const r = planPublish(base(tree(), { rootId: "c", containerId: "box", existingLinks: links, linkRoots: roots }));
+    expect(r.ok).toBe(true);
+  });
+});

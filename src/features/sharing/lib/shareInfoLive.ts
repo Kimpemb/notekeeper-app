@@ -54,6 +54,7 @@ export async function loadShareInfo(sourceRootId: string): Promise<ShareInfo> {
       vault,
       containerId: state.containerId,
       existingLinks: state.links,
+      linkRoots: state.linkRoots,
       knownBlocks: state.blocks,
       newId: () => crypto.randomUUID(),
     });

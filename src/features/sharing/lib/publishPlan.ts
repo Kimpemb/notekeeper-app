@@ -46,6 +46,8 @@ export interface PublishInput {
   containerId: string | null;
   /** Source note id -> copy note id, from earlier publishes (all shares of this author). */
   existingLinks: ReadonlyMap<string, string>;
+  /** Source note id -> root copy id of the share its copy belongs to (F93 guard). Optional. */
+  linkRoots?: ReadonlyMap<string, string>;
   /** Source block id -> copy block id, from earlier publishes. */
   knownBlocks: ReadonlyMap<string, string>;
   newId: () => string;
@@ -90,7 +92,8 @@ export type PublishRefusal =
   | "root_unreadable_content"
   | "root_is_a_copy"
   | "root_inside_published"
-  | "too_many_notes";
+  | "too_many_notes"
+  | "overlaps_other_share";
 
 export type PublishPlanResult =
   | { ok: false; reason: PublishRefusal }
@@ -197,6 +200,18 @@ export function planPublish(input: PublishInput): PublishPlanResult {
   }
 
   if (included.length > MAX_SHARE_NOTES) return { ok: false, reason: "too_many_notes" };
+
+  // A note belongs to one share only. If a note in this tree already has a copy in a different
+  // share, publishing would move that copy out of its share (F93). Refuse instead.
+  if (input.linkRoots) {
+    const ownShare = input.existingLinks.get(root.id);
+    for (const n of included) {
+      const shareOfN = input.linkRoots.get(n.id);
+      if (shareOfN !== undefined && shareOfN !== ownShare) {
+        return { ok: false, reason: "overlaps_other_share" };
+      }
+    }
+  }
 
   // Copy ids, then the two maps copyContent needs.
   const noteIdMap = new Map<string, string>();
