@@ -31,3 +31,4 @@ dist-ssr
 idemora.db
 supabase/.temp/
 supabase/.branches/
+src-tauri/src-tauri/
