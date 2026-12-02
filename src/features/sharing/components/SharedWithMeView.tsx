@@ -37,6 +37,7 @@ export function SharedWithMeView() {
   const items = useSharedWithMeStore((s) => s.items);
   const errorKind = useSharedWithMeStore((s) => s.errorKind);
   const selectedRootId = useSharedWithMeStore((s) => s.selectedRootId);
+  const lostRootId = useSharedWithMeStore((s) => s.lostRootId);
 
   const treeStatus = useSharedReaderStore((s) => s.treeStatus);
   const tree = useSharedReaderStore((s) => s.tree);
@@ -166,6 +167,10 @@ export function SharedWithMeView() {
   }
 
   function renderRight() {
+    // The open share was removed by its author: say so instead of going blank (6.6-A).
+    if (signedIn && !selected && lostRootId) {
+      return <p className="px-6 py-4 text-sm text-idemora-text-muted">{SHARED_NO_ACCESS}</p>;
+    }
     if (!signedIn || !selected) {
       return signedIn && items.length > 0 ? (
         <p className="px-6 py-4 text-sm text-idemora-text-muted">{SHARED_PICK}</p>

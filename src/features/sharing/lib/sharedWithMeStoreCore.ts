@@ -17,6 +17,13 @@ export interface SharedWithMeState {
   items: SharedShare[];
   errorKind: SharedErrorKind | null;
   selectedRootId: string | null;
+  /**
+   * The share that was open when a refresh found it gone (access removed or sharing stopped).
+   * The view shows "You no longer have access to this share." while it is set (6.6-A). Cleared
+   * when another share is picked, when a refresh fails (the error is shown instead), when the
+   * share comes back, and on reset.
+   */
+  lostRootId: string | null;
   /** Counts loads (and resets). An answer for an older request is ignored (6.3-C). */
   requestId: number;
   load: () => Promise<void>;
@@ -32,6 +39,7 @@ export function sharedWithMeCreator(loader: ListLoader): StateCreator<SharedWith
     items: [],
     errorKind: null,
     selectedRootId: null,
+    lostRootId: null,
     requestId: 0,
 
     load: async () => {
@@ -45,12 +53,21 @@ export function sharedWithMeCreator(loader: ListLoader): StateCreator<SharedWith
       }
       if (get().requestId !== id) return; // a newer load or a reset happened meanwhile
       if (res.ok) {
-        const keep = res.items.some((i) => i.rootId === get().selectedRootId);
+        const prev = get().selectedRootId;
+        const keep = prev !== null && res.items.some((i) => i.rootId === prev);
+        const before = get().lostRootId;
+        const lost =
+          prev !== null && !keep
+            ? prev
+            : before !== null && !res.items.some((i) => i.rootId === before)
+              ? before
+              : null;
         set({
           status: "ready",
           items: res.items,
           errorKind: null,
-          selectedRootId: keep ? get().selectedRootId : null,
+          selectedRootId: keep ? prev : null,
+          lostRootId: lost,
         });
       } else {
         set({
@@ -58,12 +75,13 @@ export function sharedWithMeCreator(loader: ListLoader): StateCreator<SharedWith
           items: [],
           errorKind: res.offline ? "offline" : "other",
           selectedRootId: null,
+          lostRootId: null,
         });
       }
     },
 
     select: (rootId) => {
-      if (get().items.some((i) => i.rootId === rootId)) set({ selectedRootId: rootId });
+      if (get().items.some((i) => i.rootId === rootId)) set({ selectedRootId: rootId, lostRootId: null });
     },
 
     reset: () =>
@@ -72,6 +90,7 @@ export function sharedWithMeCreator(loader: ListLoader): StateCreator<SharedWith
         items: [],
         errorKind: null,
         selectedRootId: null,
+        lostRootId: null,
         requestId: get().requestId + 1,
       }),
   });

@@ -161,3 +161,87 @@ describe("shared-with-me store (6.3)", () => {
     expect(s.getState().errorKind).toBeNull();
   });
 });
+
+describe("lost access (6.6-A)", () => {
+  it("remembers the open share when a refresh finds it gone", async () => {
+    let next: SharedListResult = ok("a", "b");
+    const s = make(async () => next);
+    await s.getState().load();
+    s.getState().select("a");
+    next = ok("b");
+    await s.getState().load();
+    expect(s.getState().selectedRootId).toBeNull();
+    expect(s.getState().lostRootId).toBe("a");
+  });
+
+  it("does not set it when the open share is still there, or when nothing was open", async () => {
+    let next: SharedListResult = ok("a", "b");
+    const s = make(async () => next);
+    await s.getState().load();
+    expect(s.getState().lostRootId).toBeNull();
+    s.getState().select("a");
+    await s.getState().load();
+    expect(s.getState().lostRootId).toBeNull();
+    next = ok("b");
+    s.getState().reset();
+    await s.getState().load();
+    expect(s.getState().lostRootId).toBeNull();
+  });
+
+  it("keeps it across another refresh while the share is still gone", async () => {
+    let next: SharedListResult = ok("a", "b");
+    const s = make(async () => next);
+    await s.getState().load();
+    s.getState().select("a");
+    next = ok("b");
+    await s.getState().load();
+    await s.getState().load();
+    expect(s.getState().lostRootId).toBe("a");
+  });
+
+  it("clears it when the share comes back", async () => {
+    let next: SharedListResult = ok("a", "b");
+    const s = make(async () => next);
+    await s.getState().load();
+    s.getState().select("a");
+    next = ok("b");
+    await s.getState().load();
+    next = ok("a", "b");
+    await s.getState().load();
+    expect(s.getState().lostRootId).toBeNull();
+  });
+
+  it("clears it when another share is picked", async () => {
+    let next: SharedListResult = ok("a", "b");
+    const s = make(async () => next);
+    await s.getState().load();
+    s.getState().select("a");
+    next = ok("b");
+    await s.getState().load();
+    s.getState().select("b");
+    expect(s.getState().lostRootId).toBeNull();
+    expect(s.getState().selectedRootId).toBe("b");
+  });
+
+  it("a failed refresh shows the error, not the lost-access sentence", async () => {
+    let next: SharedListResult = ok("a", "b");
+    const s = make(async () => next);
+    await s.getState().load();
+    s.getState().select("a");
+    next = { ok: false, reason: "error", offline: true };
+    await s.getState().load();
+    expect(s.getState().status).toBe("error");
+    expect(s.getState().lostRootId).toBeNull();
+  });
+
+  it("reset clears it", async () => {
+    let next: SharedListResult = ok("a", "b");
+    const s = make(async () => next);
+    await s.getState().load();
+    s.getState().select("a");
+    next = ok("b");
+    await s.getState().load();
+    s.getState().reset();
+    expect(s.getState().lostRootId).toBeNull();
+  });
+});
