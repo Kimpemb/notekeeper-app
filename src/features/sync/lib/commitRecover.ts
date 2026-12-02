@@ -79,7 +79,7 @@ export interface RecoverDeps {
   ): Promise<RecoverWriteResult>;
 
   /** Insert the new note (INSERT OR IGNORE, verified). Throws on any failure. */
-  insertNew(copy: ConflictCopyPlan): Promise<void>;
+  insertNew(copy: ConflictCopyPlan, originalNoteId?: string): Promise<void>;
 
   /** Best-effort follow-ups (snapshot, backlinks, store refresh, re-index). Must never throw. */
   finishReplace(noteId: string, plan: RecoverReplacePlan): Promise<void>;
@@ -131,7 +131,7 @@ async function runAsNew(deps: RecoverDeps, req: RecoverRequest): Promise<Recover
   const plan: RecoverAsNewPlan = planned.plan;
 
   try {
-    await deps.insertNew(plan.copy);
+    await deps.insertNew(plan.copy, req.row.note_id);
   } catch (err) {
     return { status: "local_failed", detail: msg(err) };
   }

@@ -44,6 +44,7 @@ import type {
   Stamp,
 } from "@/features/sync/lib/commitReview";
 import type { ConflictCopyPlan, LocalFields, ServerFields } from "@/features/sync/lib/commitPlan";
+import { inheritFlags } from "@/features/sync/lib/noteFlags";
 import { buildLocalUpdate } from "@/features/sync/lib/localWriteSql";
 import {
   DOWNLOAD_LOCAL_META_REV,
@@ -222,8 +223,20 @@ async function record({ noteId, plan, newServerRevision }: RecordArgs): Promise<
  * Inserts theirs' version as a new local note with NO sync state, so the next
  * drain's dirty scan pushes it as a new note. Same insert the pull uses.
  */
-export async function createCopy(copy: ConflictCopyPlan): Promise<void> {
+export async function createCopy(copy: ConflictCopyPlan, originalNoteId?: string): Promise<void> {
   const db = await getDb();
+  // Q16: the copy inherits AI exclusion and type from the note it was made from, so an
+  // excluded note can never leave an ordinary, shareable copy behind. A lookup failure
+  // fails the copy (the callers handle that) rather than create it unmarked.
+  const origin = originalNoteId
+    ? (
+        await db.select<Array<{ rag_excluded: number; source_type: string | null }>>(
+          `SELECT rag_excluded, source_type FROM notes WHERE id = $1`,
+          [originalNoteId]
+        )
+      )[0]
+    : undefined;
+  const flags = inheritFlags(origin);
   const iso = (ms: number): string => new Date(ms).toISOString();
   const params = remoteRowToInsertParams(
     {
@@ -245,6 +258,8 @@ export async function createCopy(copy: ConflictCopyPlan): Promise<void> {
       forked_from_note_id: null,
       forked_from_owner_id: null,
       fork_base_revision: null,
+      rag_excluded: flags.ragExcluded,
+      source_type: flags.sourceType,
     },
     copy.parentId,
     crypto.randomUUID()

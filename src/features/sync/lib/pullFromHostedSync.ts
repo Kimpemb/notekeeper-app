@@ -35,6 +35,7 @@ import { clearQueued } from "@/features/sync/lib/pushQueue";
 import { tryLockNote } from "@/features/sync/lib/noteLock";
 import { decideSyncAction } from "@/features/sync/lib/syncDecision";
 import { fetchRemoteNoteMap } from "@/features/sync/lib/remoteNotes";
+import { applyHostedFlags } from "@/features/sync/lib/noteFlags";
 
 export type PullResult =
   | "pulled"
@@ -72,6 +73,8 @@ interface LocalRow {
   revision: number;
   meta_rev: number;
   is_canvas: number;
+  rag_excluded: number;
+  source_type: string | null;
 }
 
 interface RemoteFullRow {
@@ -87,6 +90,8 @@ interface RemoteFullRow {
   deleted_at: string | null;
   purged_at: string | null;
   revision: number;
+  rag_excluded?: boolean | null;
+  source_type?: string | null;
 }
 
 const MAX_CONSECUTIVE_FAILURES = 3;
@@ -118,7 +123,8 @@ async function loadLocal(noteId: string): Promise<LocalRow | null> {
   const db = await getDb();
   const rows = await db.select<LocalRow[]>(
     `SELECT id, title, content, tags, parent_id, sort_order, frontmatter,
-            updated_at, deleted_at, revision, meta_rev, is_canvas
+            updated_at, deleted_at, revision, meta_rev, is_canvas,
+            rag_excluded, source_type
      FROM notes WHERE id = $1`,
     [noteId]
   );
@@ -129,7 +135,7 @@ async function fetchRemoteFull(noteId: string): Promise<RemoteFullRow | null> {
   const { data, error } = await supabase
     .from("notes")
     .select(
-      "id, title, content, plaintext, tags, parent_id, sort_order, frontmatter, updated_at, deleted_at, purged_at, revision"
+      "id, title, content, plaintext, tags, parent_id, sort_order, frontmatter, updated_at, deleted_at, purged_at, revision, rag_excluded, source_type"
     )
     .eq("id", noteId)
     .maybeSingle();
@@ -180,6 +186,9 @@ async function pullLocked(noteId: string): Promise<PullResult> {
   const remoteDeletedAt = remote.deleted_at == null ? null : Date.parse(remote.deleted_at);
   const trashChanged = (local.deleted_at ?? null) !== remoteDeletedAt;
 
+  // Q17: take the hosted AI exclusion and type too (a hosted value that is absent leaves ours).
+  const flags = applyHostedFlags(local, remote);
+
   const db = await getDb();
   if (remote.parent_id && remote.parent_id !== local.parent_id) {
     const parent = await db.select<{ id: string }[]>(`SELECT id FROM notes WHERE id = $1`, [
@@ -192,7 +201,8 @@ async function pullLocked(noteId: string): Promise<PullResult> {
   const res = await db.execute(
     `UPDATE notes
      SET title = $1, content = $2, plaintext = $3, tags = $4, parent_id = $5,
-         sort_order = $6, frontmatter = $7, updated_at = $8, deleted_at = $13
+         sort_order = $6, frontmatter = $7, updated_at = $8, deleted_at = $13,
+         rag_excluded = $14, source_type = $15
      WHERE id = $9 AND revision = $10 AND meta_rev = $11 AND updated_at = $12`,
     [
       remote.title,
@@ -208,6 +218,8 @@ async function pullLocked(noteId: string): Promise<PullResult> {
       local.meta_rev,
       local.updated_at,
       remoteDeletedAt,
+      flags.ragExcluded,
+      flags.sourceType,
     ]
   );
   if (res.rowsAffected === 0) return "raced";
@@ -222,7 +234,8 @@ async function pullLocked(noteId: string): Promise<PullResult> {
     local.sort_order !== remote.sort_order ||
     !same(local.tags, remote.tags) ||
     !same(local.frontmatter, remote.frontmatter) ||
-    trashChanged;
+    trashChanged ||
+    flags.ragChanged; // the local meta_rev trigger covers rag_excluded (F39)
   const expectedRevision = local.revision + (local.content !== remote.content ? 1 : 0);
   const expectedMeta = local.meta_rev + (metaChanged ? 1 : 0);
 

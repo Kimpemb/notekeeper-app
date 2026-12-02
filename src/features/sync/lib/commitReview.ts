@@ -96,7 +96,7 @@ export interface CommitDeps {
   /** Fresh ids for a conflict copy (whole_keep_both). */
   newId?(): string;
   /** whole_keep_both: insert theirs' version as a new local note with no sync state. Throws on failure. */
-  createCopy?(copy: ConflictCopyPlan): Promise<void>;
+  createCopy?(copy: ConflictCopyPlan, originalNoteId?: string): Promise<void>;
   /** Undo createCopy when the server was not written. Best-effort. */
   removeCopy?(copy: ConflictCopyPlan): Promise<void>;
 }
@@ -297,7 +297,7 @@ async function run(deps: CommitDeps, req: CommitRequest, held: Array<() => void>
     if (!copyRelease) return { status: "refused", reason: "busy", detail: [] };
     held.push(copyRelease);
     try {
-      await deps.createCopy(copy);
+      await deps.createCopy(copy, req.noteId);
     } catch (err) {
       await removeCopyQuietly(deps, copy);
       return { status: "refused", reason: "copy_failed", detail: [msg(err)] };

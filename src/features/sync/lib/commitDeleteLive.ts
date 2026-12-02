@@ -39,11 +39,12 @@ import {
   remoteRowToInsertParams,
 } from "@/features/sync/lib/downloadRow";
 import { commitDelete } from "@/features/sync/lib/commitDelete";
+import { inheritFlags } from "@/features/sync/lib/noteFlags";
 import type { DeleteDeps, DeleteOutcome, DeleteRequest, LocalStamp } from "@/features/sync/lib/commitDelete";
 import type { D1Hosted, D1Insert, D1Plan, D2Hosted, D2Plan, D2ServerFields } from "@/features/sync/lib/deleteReviewPlan";
 
 const HOSTED_COLUMNS =
-  "revision, title, content, plaintext, tags, parent_id, sort_order, frontmatter, created_at, updated_at, deleted_at, purged_at";
+  "revision, title, content, plaintext, tags, parent_id, sort_order, frontmatter, created_at, updated_at, deleted_at, purged_at, rag_excluded, source_type";
 
 interface HostedFullRow {
   revision: number;
@@ -58,6 +59,8 @@ interface HostedFullRow {
   updated_at: string;
   deleted_at: string | null;
   purged_at: string | null;
+  rag_excluded?: boolean | null;
+  source_type?: string | null;
 }
 
 const msg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -164,6 +167,10 @@ const readD2: DeleteDeps["readD2"] = async (noteId) => {
 /** Same insert the pull uses; verified by reading it back. Throws on any failure. */
 async function insertLocal(ins: D1Insert): Promise<void> {
   const db = await getDb();
+  // Q16: restore the hosted note with its hosted AI exclusion and type. A failed read
+  // throws, so the note is not restored unmarked.
+  const hostedFlags = await fetchHostedFull(ins.noteId);
+  const flags = inheritFlags(hostedFlags);
   const iso = (ms: number): string => new Date(ms).toISOString();
   const params = remoteRowToInsertParams(
     {
@@ -185,6 +192,8 @@ async function insertLocal(ins: D1Insert): Promise<void> {
       forked_from_note_id: null,
       forked_from_owner_id: null,
       fork_base_revision: null,
+      rag_excluded: flags.ragExcluded,
+      source_type: flags.sourceType,
     },
     ins.parentId,
     crypto.randomUUID()
