@@ -64,3 +64,6 @@ export const SHARED_REFRESH = "Refresh";
 export const SHARED_TRY_AGAIN = "Try again";
 export const SHARED_PICK = "Select a share to read it.";
 export const SHARED_UNTITLED = "Untitled";
+
+/** M6 slice 6.4: document wording. */
+export const SHARED_NOTE_UNREADABLE = "This note can't be shown here.";

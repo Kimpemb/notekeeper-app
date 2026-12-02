@@ -70,3 +70,11 @@ describe("shell wording (6.3)", () => {
     expect(SHARED_UNTITLED).toBe("Untitled");
   });
 });
+
+import { SHARED_NOTE_UNREADABLE } from "@/features/sharing/lib/sharedWithMeText";
+
+describe("document wording (6.4)", () => {
+  it("has the unreadable-note sentence", () => {
+    expect(SHARED_NOTE_UNREADABLE).toBe("This note can't be shown here.");
+  });
+});

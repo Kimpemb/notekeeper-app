@@ -4,13 +4,18 @@
 // Slice 6.3 shows the list and the header of the selected share; the tree and the read-only
 // document arrive in 6.4. Memory only: nothing is written to the local vault (M6 isolation rule).
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useUIStore } from "@/features/ui/store/useUIStore";
 import { useSyncStore } from "@/features/sync/store/useSyncStore";
 import { useSharedWithMeStore } from "@/features/sharing/store/useSharedWithMeStore";
+import { useSharedReaderStore } from "@/features/sharing/store/useSharedReaderStore";
+import { SharedTree } from "@/features/sharing/components/SharedTree";
+import { SharedDocument } from "@/features/sharing/components/SharedDocument";
 import {
   SHARED_EMPTY,
   SHARED_LOADING,
+  SHARED_NO_ACCESS,
+  SHARED_NOTE_GONE,
   SHARED_PICK,
   SHARED_READ_ONLY_BANNER,
   SHARED_REFRESH,
@@ -33,7 +38,16 @@ export function SharedWithMeView() {
   const errorKind = useSharedWithMeStore((s) => s.errorKind);
   const selectedRootId = useSharedWithMeStore((s) => s.selectedRootId);
 
+  const treeStatus = useSharedReaderStore((s) => s.treeStatus);
+  const tree = useSharedReaderStore((s) => s.tree);
+  const treeErrorKind = useSharedReaderStore((s) => s.treeErrorKind);
+  const noteId = useSharedReaderStore((s) => s.noteId);
+  const noteStatus = useSharedReaderStore((s) => s.noteStatus);
+  const note = useSharedReaderStore((s) => s.note);
+  const noteErrorKind = useSharedReaderStore((s) => s.noteErrorKind);
+
   const [mounted, setMounted] = useState(false);
+  const docScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setMounted(true));
@@ -49,8 +63,28 @@ export function SharedWithMeView() {
 
   // Closing the view forgets everything (decision 219).
   useEffect(() => {
-    return () => useSharedWithMeStore.getState().reset();
+    return () => {
+      useSharedWithMeStore.getState().reset();
+      useSharedReaderStore.getState().reset();
+    };
   }, []);
+
+  // Picking a share in the list opens it (tree, then its root note); no share picked clears it.
+  useEffect(() => {
+    const reader = useSharedReaderStore.getState();
+    if (selectedRootId) void reader.openShare(selectedRootId);
+    else reader.reset();
+  }, [selectedRootId]);
+
+  // A new note starts at the top.
+  useEffect(() => {
+    docScrollRef.current?.scrollTo({ top: 0 });
+  }, [note?.id]);
+
+  async function refreshAll() {
+    await useSharedWithMeStore.getState().load();
+    if (useSharedWithMeStore.getState().selectedRootId) await useSharedReaderStore.getState().refresh();
+  }
 
   const handleClose = useCallback(() => {
     setMounted(false);
@@ -79,7 +113,7 @@ export function SharedWithMeView() {
         <div className="px-3 py-3 flex flex-col gap-2 items-start">
           <p className="text-sm text-red-500">{sharedLoadErrorText(errorKind === "offline" ? "offline" : "other")}</p>
           <button
-            onClick={() => void useSharedWithMeStore.getState().load()}
+            onClick={() => void refreshAll()}
             className="px-2.5 py-1 text-sm rounded-md border border-idemora-border text-idemora-text-normal hover:bg-idemora-bg-secondary transition-colors"
           >
             {SHARED_TRY_AGAIN}
@@ -114,6 +148,67 @@ export function SharedWithMeView() {
           );
         })}
       </ul>
+    );
+  }
+
+  function errorBlock(kind: "offline" | "other" | null, retry: () => void) {
+    return (
+      <div className="px-6 py-4 flex flex-col gap-2 items-start">
+        <p className="text-sm text-red-500">{sharedLoadErrorText(kind === "offline" ? "offline" : "other")}</p>
+        <button
+          onClick={retry}
+          className="px-2.5 py-1 text-sm rounded-md border border-idemora-border text-idemora-text-normal hover:bg-idemora-bg-secondary transition-colors"
+        >
+          {SHARED_TRY_AGAIN}
+        </button>
+      </div>
+    );
+  }
+
+  function renderRight() {
+    if (!signedIn || !selected) {
+      return signedIn && items.length > 0 ? (
+        <p className="px-6 py-4 text-sm text-idemora-text-muted">{SHARED_PICK}</p>
+      ) : null;
+    }
+    if (treeStatus === "no_access") {
+      return <p className="px-6 py-4 text-sm text-idemora-text-muted">{SHARED_NO_ACCESS}</p>;
+    }
+    if (treeStatus === "error") {
+      return errorBlock(treeErrorKind, () => void useSharedReaderStore.getState().refresh());
+    }
+    const byline = sharedByLine({ handle: selected.authorHandle, displayName: selected.authorName });
+    if (noteStatus === "gone") {
+      return <p className="px-6 py-4 text-sm text-idemora-text-muted">{SHARED_NOTE_GONE}</p>;
+    }
+    if (noteStatus === "no_access") {
+      return <p className="px-6 py-4 text-sm text-idemora-text-muted">{SHARED_NO_ACCESS}</p>;
+    }
+    if (noteStatus === "error") {
+      return errorBlock(noteErrorKind, () => void useSharedReaderStore.getState().retryNote());
+    }
+    if (!note) {
+      return <p className="px-6 py-4 text-sm text-idemora-text-muted">{SHARED_LOADING}</p>;
+    }
+    return (
+      <div className="px-6 py-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="text-xl font-semibold text-idemora-text-normal truncate">
+              {note.title || SHARED_UNTITLED}
+            </h2>
+            <p className="mt-1 text-sm text-idemora-text-muted">{byline}</p>
+          </div>
+          {/* Reserved for the Clone button (M7, decision 221) */}
+          <div data-shared-actions className="shrink-0" />
+        </div>
+        <div className="mt-4">
+          <SharedDocument
+            content={note.content}
+            onNavigate={(id) => void useSharedReaderStore.getState().selectNote(id)}
+          />
+        </div>
+      </div>
     );
   }
 
@@ -154,13 +249,13 @@ export function SharedWithMeView() {
         </div>
 
         <div className="flex flex-1 min-h-0">
-          {/* Left column: list (the tree of the selected share joins it in 6.4) */}
+          {/* Left column: the list on top, the tree of the selected share below it */}
           <div className="flex flex-col w-80 shrink-0 min-h-0 border-r border-idemora-border">
             <div className="flex items-center justify-between px-3 py-2 border-b border-idemora-border">
               <span className="text-sm font-medium text-idemora-text-normal">{SHARED_TITLE}</span>
               {signedIn && (
                 <button
-                  onClick={() => void useSharedWithMeStore.getState().load()}
+                  onClick={() => void refreshAll()}
                   disabled={loading}
                   className="px-2 py-0.5 text-xs rounded-md border border-idemora-border text-idemora-text-muted hover:text-idemora-text-normal hover:bg-idemora-bg-secondary disabled:opacity-50 transition-colors"
                 >
@@ -168,30 +263,22 @@ export function SharedWithMeView() {
                 </button>
               )}
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto">{renderList()}</div>
+            <div className="shrink-0 max-h-[40%] overflow-y-auto">{renderList()}</div>
+            {selected && tree && treeStatus === "ready" && (
+              <div className="flex-1 min-h-0 overflow-y-auto border-t border-idemora-border">
+                <SharedTree
+                  key={tree.id}
+                  tree={tree}
+                  selectedId={noteId}
+                  onSelect={(id) => void useSharedReaderStore.getState().selectNote(id)}
+                />
+              </div>
+            )}
           </div>
 
           {/* Right column */}
-          <div className="flex-1 min-w-0 min-h-0 overflow-y-auto">
-            {selected ? (
-              <div className="px-6 py-4">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <h2 className="text-xl font-semibold text-idemora-text-normal truncate">
-                      {selected.title || SHARED_UNTITLED}
-                    </h2>
-                    <p className="mt-1 text-sm text-idemora-text-muted">
-                      {sharedByLine({ handle: selected.authorHandle, displayName: selected.authorName })}
-                    </p>
-                  </div>
-                  {/* Reserved for the Clone button (M7, decision 221) */}
-                  <div data-shared-actions className="shrink-0" />
-                </div>
-              </div>
-            ) : (
-              signedIn &&
-              items.length > 0 && <p className="px-6 py-4 text-sm text-idemora-text-muted">{SHARED_PICK}</p>
-            )}
+          <div ref={docScrollRef} className="flex-1 min-w-0 min-h-0 overflow-y-auto">
+            {renderRight()}
           </div>
         </div>
       </div>

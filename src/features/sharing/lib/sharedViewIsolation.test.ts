@@ -10,6 +10,13 @@ const FILES = [
   "src/features/sharing/lib/sharedWithMeLive.ts",
   "src/features/sharing/store/useSharedWithMeStore.ts",
   "src/features/sharing/components/SharedWithMeView.tsx",
+  "src/features/sharing/lib/sharedReaderCore.ts",
+  "src/features/sharing/lib/sharedDocContent.ts",
+  "src/features/sharing/lib/sharedTreeNav.ts",
+  "src/features/sharing/lib/sharedViewerExtensions.ts",
+  "src/features/sharing/store/useSharedReaderStore.ts",
+  "src/features/sharing/components/SharedTree.tsx",
+  "src/features/sharing/components/SharedDocument.tsx",
 ];
 
 const FORBIDDEN = [
