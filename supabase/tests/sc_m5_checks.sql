@@ -57,6 +57,9 @@ begin
   end if;
 
   delete from profiles where user_id in (a, b, c);
+  -- In-app sharing leaves grant rows behind (F75 again); clear them inside this rolled-back transaction.
+  delete from note_shares where user_id in (a, b, c)
+    or note_id in (select id from notes where owner_id in (a, b, c));
   insert into profiles (user_id, handle, display_name) values
     (a, 'm5_alice', 'Alice'), (b, 'm5_bob', null), (c, 'm5_carol', 'Carol');
 
