@@ -26,17 +26,28 @@ describe("canOfferShare", () => {
 });
 
 describe("dialogGate", () => {
-  it("signed out is blocked whatever the gate says", () => {
-    expect(dialogGate({ signedIn: false, gate: "open" })).toEqual({ kind: "blocked", blocked: "signed_out" });
-    expect(dialogGate({ signedIn: false, gate: "checking" })).toEqual({ kind: "blocked", blocked: "signed_out" });
+  const ok = { signedIn: true, gate: "open", handle: "set" } as const;
+  it("signed out is blocked whatever else says", () => {
+    expect(dialogGate({ ...ok, signedIn: false })).toEqual({ kind: "blocked", blocked: "signed_out" });
+    expect(dialogGate({ ...ok, signedIn: false, gate: "checking", handle: "none" })).toEqual({ kind: "blocked", blocked: "signed_out" });
   });
   it("shows checking while the gate is being read", () => {
-    expect(dialogGate({ signedIn: true, gate: "checking" })).toEqual({ kind: "checking" });
+    expect(dialogGate({ ...ok, gate: "checking" })).toEqual({ kind: "checking" });
   });
-  it("blocks with the sync-paused sentence when the gate is paused", () => {
-    expect(dialogGate({ signedIn: true, gate: "paused" })).toEqual({ kind: "blocked", blocked: "sync_paused" });
+  it("blocks with the sync-paused sentence when the gate is paused, even with no handle", () => {
+    expect(dialogGate({ ...ok, gate: "paused" })).toEqual({ kind: "blocked", blocked: "sync_paused" });
+    expect(dialogGate({ ...ok, gate: "paused", handle: "none" })).toEqual({ kind: "blocked", blocked: "sync_paused" });
   });
-  it("is ready when signed in and the gate is open", () => {
-    expect(dialogGate({ signedIn: true, gate: "open" })).toEqual({ kind: "ready" });
+  it("shows checking while the handle is being read", () => {
+    expect(dialogGate({ ...ok, handle: "checking" })).toEqual({ kind: "checking" });
+  });
+  it("blocks when the author has no handle (M6-G)", () => {
+    expect(dialogGate({ ...ok, handle: "none" })).toEqual({ kind: "blocked", blocked: "no_handle" });
+  });
+  it("does not block when the handle could not be read", () => {
+    expect(dialogGate({ ...ok, handle: "unknown" })).toEqual({ kind: "ready" });
+  });
+  it("is ready when signed in, the gate is open and a handle is set", () => {
+    expect(dialogGate(ok)).toEqual({ kind: "ready" });
   });
 });

@@ -12,12 +12,13 @@ const noun = (n: number, one: string, many: string): string => `${n} ${n === 1 ?
 
 // ---------------------------------------------------------------- blocked (screen A)
 
-export type BlockedKind = "signed_out" | "sync_paused" | "not_shareable";
+export type BlockedKind = "signed_out" | "sync_paused" | "no_handle" | "not_shareable";
 
 export const BLOCKED_TEXT: Record<BlockedKind, string> = {
   signed_out: "Sign in under Settings, then Sync, to share notes.",
   sync_paused:
     "Syncing is paused on this device, so sharing is switched off. Open Settings, then Sync, to resume.",
+  no_handle: "Choose a handle under Settings, then Sync, so readers can see who shared this.",
   not_shareable: "This note can't be shared from here.",
 };
 

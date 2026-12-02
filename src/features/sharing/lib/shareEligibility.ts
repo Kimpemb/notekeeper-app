@@ -22,6 +22,13 @@ export function canOfferShare(n: {
 
 export type GateState = "checking" | "open" | "paused";
 
+/**
+ * Whether the signed-in author has chosen a handle. "unknown" means the profile could not be
+ * read (for example offline): the dialog does not block on it, because sharing itself would
+ * then fail with the usual connection sentence.
+ */
+export type HandleState = "checking" | "none" | "set" | "unknown";
+
 export type DialogGate =
   | { kind: "checking" }
   | { kind: "blocked"; blocked: BlockedKind }
@@ -29,11 +36,14 @@ export type DialogGate =
 
 /**
  * What the dialog shows before any form: signed out wins over everything (nothing else can be
- * known without an account), then a paused vault gate, otherwise the dialog is ready.
+ * known without an account), then the vault gate, then the handle (M6-G: readers must be able
+ * to see who shared a note), otherwise the dialog is ready.
  */
-export function dialogGate(input: { signedIn: boolean; gate: GateState }): DialogGate {
+export function dialogGate(input: { signedIn: boolean; gate: GateState; handle: HandleState }): DialogGate {
   if (!input.signedIn) return { kind: "blocked", blocked: "signed_out" };
   if (input.gate === "checking") return { kind: "checking" };
   if (input.gate === "paused") return { kind: "blocked", blocked: "sync_paused" };
+  if (input.handle === "checking") return { kind: "checking" };
+  if (input.handle === "none") return { kind: "blocked", blocked: "no_handle" };
   return { kind: "ready" };
 }

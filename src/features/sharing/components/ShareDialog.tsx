@@ -10,7 +10,8 @@ import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useSyncStore } from "@/features/sync/store/useSyncStore";
 import { isVaultGateOpen } from "@/features/sync/lib/vaultGate";
 import { BLOCKED_TEXT } from "@/features/sharing/lib/shareDialogText";
-import { dialogGate, type GateState } from "@/features/sharing/lib/shareEligibility";
+import { dialogGate, type GateState, type HandleState } from "@/features/sharing/lib/shareEligibility";
+import { useProfileStore } from "@/features/sharing/store/useProfileStore";
 import { lookupHandle } from "@/features/sharing/lib/handlesLive";
 import { loadSharePreview, hasLinkedShare } from "@/features/sharing/lib/sharePreviewLive";
 import { publishAndShare } from "@/features/sharing/lib/publishShare";
@@ -64,6 +65,15 @@ export function ShareDialog({ noteId, onClose }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState<EndKind | null>(null);
 
+  // M6-G: sharing needs a handle, so readers can see who shared a note.
+  const profile = useProfileStore((s) => s.profile);
+  const profileLoaded = useProfileStore((s) => s.loaded);
+  const profileError = useProfileStore((s) => s.loadError);
+  const handle: HandleState = profileLoaded ? (profile ? "set" : "none") : profileError ? "unknown" : "checking";
+  useEffect(() => {
+    if (signedIn && !profileLoaded && !profileError) void useProfileStore.getState().load();
+  }, [signedIn, profileLoaded, profileError]);
+
   useEffect(() => {
     let cancelled = false;
     isVaultGateOpen()
@@ -72,7 +82,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
     return () => { cancelled = true; };
   }, []);
 
-  const ready = dialogGate({ signedIn, gate }).kind === "ready";
+  const ready = dialogGate({ signedIn, gate, handle }).kind === "ready";
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;
@@ -104,7 +114,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
     return () => document.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
-  const state = dialogGate({ signedIn, gate });
+  const state = dialogGate({ signedIn, gate, handle });
   const button = shareButtonState({ peopleCount: people.length, preview, lookupBusy });
 
   async function runShare() {
