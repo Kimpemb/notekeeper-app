@@ -1,0 +1,59 @@
+// src/features/sharing/lib/sharedWithMeText.ts
+//
+// M6 slice 6.1: ALL wording of the "Shared with me" view, plus the small pure helpers that
+// turn raw values into sentences. No DB, no network (node-testable).
+
+export const SHARED_TITLE = "Shared with me";
+
+export const SHARED_EMPTY =
+  "Nothing has been shared with you yet. When someone shares a note tree with you, it appears here.";
+
+export const SHARED_LOADING = "Loading...";
+
+export const SHARED_READ_ONLY_BANNER = "This is a read-only copy. You can't change it here.";
+
+export const SHARED_NO_ACCESS = "You no longer have access to this share.";
+
+export const SHARED_NOTE_GONE = "This note is no longer part of the share.";
+
+export const UNKNOWN_SENDER = "Unknown sender";
+
+/** Sentence for a failed load. "offline" is decided by the live layer (classifyError). */
+export function sharedLoadErrorText(kind: "offline" | "other"): string {
+  return kind === "offline"
+    ? "No internet connection."
+    : "Something went wrong while loading shared notes. Try again.";
+}
+
+export interface AuthorInfo {
+  handle: string | null;
+  displayName: string | null;
+}
+
+/** M6-F: handle, then display name, then "Unknown sender". Handle is shown with an @. */
+export function authorLabel(a: AuthorInfo | null | undefined): string {
+  const handle = a?.handle?.trim();
+  if (handle) return `@${handle}`;
+  const name = a?.displayName?.trim();
+  if (name) return name;
+  return UNKNOWN_SENDER;
+}
+
+/** List row line: "by @amy" (or "by Unknown sender"). */
+export function byLine(a: AuthorInfo | null | undefined): string {
+  return `by ${authorLabel(a)}`;
+}
+
+/** Document header line: "Shared by @amy · read-only". */
+export function sharedByLine(a: AuthorInfo | null | undefined): string {
+  return `Shared by ${authorLabel(a)} \u00b7 read-only`;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Updated 2 Dec 2026" in the reader's local day; an unknown time gives an empty string. */
+export function updatedText(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return "";
+  const d = new Date(ms);
+  return `Updated ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}

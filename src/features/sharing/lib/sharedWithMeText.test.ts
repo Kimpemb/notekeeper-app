@@ -1,0 +1,54 @@
+// src/features/sharing/lib/sharedWithMeText.test.ts
+import { describe, expect, it } from "vitest";
+import {
+  authorLabel,
+  byLine,
+  sharedByLine,
+  sharedLoadErrorText,
+  UNKNOWN_SENDER,
+  updatedText,
+} from "@/features/sharing/lib/sharedWithMeText";
+
+describe("authorLabel (M6-F)", () => {
+  it("prefers the handle, with an @", () => {
+    expect(authorLabel({ handle: "amy", displayName: "Amy Lee" })).toBe("@amy");
+  });
+  it("falls back to the display name", () => {
+    expect(authorLabel({ handle: null, displayName: "Amy Lee" })).toBe("Amy Lee");
+    expect(authorLabel({ handle: "  ", displayName: "Amy Lee" })).toBe("Amy Lee");
+  });
+  it("falls back to Unknown sender", () => {
+    expect(authorLabel({ handle: null, displayName: null })).toBe(UNKNOWN_SENDER);
+    expect(authorLabel(null)).toBe("Unknown sender");
+    expect(authorLabel(undefined)).toBe("Unknown sender");
+  });
+});
+
+describe("lines", () => {
+  it("builds the list and header lines", () => {
+    expect(byLine({ handle: "amy", displayName: null })).toBe("by @amy");
+    expect(byLine(null)).toBe("by Unknown sender");
+    expect(sharedByLine({ handle: "amy", displayName: null })).toBe("Shared by @amy \u00b7 read-only");
+  });
+});
+
+describe("updatedText", () => {
+  it("formats the reader's local day", () => {
+    expect(updatedText(new Date(2026, 11, 2, 15, 30).getTime())).toBe("Updated 2 Dec 2026");
+    expect(updatedText(new Date(2027, 0, 9).getTime())).toBe("Updated 9 Jan 2027");
+  });
+  it("is empty when the time is unknown", () => {
+    expect(updatedText(null)).toBe("");
+    expect(updatedText(undefined)).toBe("");
+    expect(updatedText(Number.NaN)).toBe("");
+  });
+});
+
+describe("sharedLoadErrorText", () => {
+  it("uses the app's offline sentence", () => {
+    expect(sharedLoadErrorText("offline")).toBe("No internet connection.");
+  });
+  it("uses a retry sentence otherwise", () => {
+    expect(sharedLoadErrorText("other")).toBe("Something went wrong while loading shared notes. Try again.");
+  });
+});
