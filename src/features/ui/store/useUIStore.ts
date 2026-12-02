@@ -272,6 +272,11 @@ interface UIStore {
   openCalendar: () => void;
   closeCalendar: () => void;
 
+  // ─── Shared with me (M6; never saved in the session) ──────────────────────
+  sharedOpen: boolean;
+  openShared: () => void;
+  closeShared: () => void;
+
    
 
   // ─── Search ───────────────────────────────────────────────────────────────
@@ -594,6 +599,14 @@ closeCalendar: () => {
   set({ calendarOpen: false });
   setTimeout(() => saveSession(get()), 0);
 },
+
+    // ─── Shared with me (M6): not part of the saved session ───────────────────
+    sharedOpen: false,
+    openShared: () => {
+      set({ sharedOpen: true });
+      window.dispatchEvent(new CustomEvent("idemora:overlay-opened"));
+    },
+    closeShared: () => set({ sharedOpen: false }),
 
      
 

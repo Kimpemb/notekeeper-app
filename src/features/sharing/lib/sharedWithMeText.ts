@@ -57,3 +57,10 @@ export function updatedText(ms: number | null | undefined): string {
   const d = new Date(ms);
   return `Updated ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
+
+/** M6 slice 6.3: shell wording. */
+export const SHARED_SIGNED_OUT = "Sign in under Settings, then Sync, to see notes shared with you.";
+export const SHARED_REFRESH = "Refresh";
+export const SHARED_TRY_AGAIN = "Try again";
+export const SHARED_PICK = "Select a share to read it.";
+export const SHARED_UNTITLED = "Untitled";

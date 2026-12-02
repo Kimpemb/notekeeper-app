@@ -21,6 +21,7 @@ import { TipsPanel } from "@/features/ui/components/TipsPanel";
 import { FileTreePanel } from "@/features/notes/components/FileTree/FileTreePanel";
 import { GraphView, type GraphViewHandle } from "@/features/graph/GraphView";
 import { CalendarView, type CalendarViewHandle } from "@/features/calendar/components/CalendarView"; 
+import { SharedWithMeView } from "@/features/sharing/components/SharedWithMeView";
 import { prosemirrorToMarkdown } from "@/lib/exporters/markdown";
 import { exportToPdf } from "@/lib/exporters/pdf";
 import { exportToDocx } from "@/lib/exporters/docx";
@@ -167,6 +168,7 @@ const graphOpen           = useUIStore((s) => s.graphOpen);
 const openGraph           = useUIStore((s) => s.openGraph);
 const graphFocusNoteId    = useUIStore((s) => s.graphFocusNoteId);
 const calendarOpen        = useUIStore((s) => s.calendarOpen);
+const sharedOpen          = useUIStore((s) => s.sharedOpen);
 const openCalendar        = useUIStore((s) => s.openCalendar);
   const activePaneId        = useUIStore((s) => s.activePaneId);
   const tabs                = useUIStore((s) => s.tabs);
@@ -951,6 +953,7 @@ if (ctrl && e.shiftKey && e.key.toLowerCase() === "c") {
 
       {graphOpen    && <GraphView    ref={graphViewRef}    initialFocusNoteId={graphFocusNoteId} />}
 {calendarOpen && <CalendarView ref={calendarViewRef} />}
+      {sharedOpen   && <SharedWithMeView />}
 
       {exporting && (
         <div className="fixed bottom-4 right-4 z-50 px-3 py-2 rounded-lg bg-idemora-bg-secondary border border-idemora-border text-idemora-text-muted shadow-lg animate-pulse">

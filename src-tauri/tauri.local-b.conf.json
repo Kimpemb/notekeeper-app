@@ -1,0 +1,7 @@
+{
+  "identifier": "com.joshua.idemora.local-b",
+  "build": {
+    "devUrl": "http://localhost:1421",
+    "beforeDevCommand": "npm run dev -- --mode stack --port 1421"
+  }
+}

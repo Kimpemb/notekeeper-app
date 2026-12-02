@@ -52,3 +52,21 @@ describe("sharedLoadErrorText", () => {
     expect(sharedLoadErrorText("other")).toBe("Something went wrong while loading shared notes. Try again.");
   });
 });
+
+import {
+  SHARED_PICK,
+  SHARED_REFRESH,
+  SHARED_SIGNED_OUT,
+  SHARED_TRY_AGAIN,
+  SHARED_UNTITLED,
+} from "@/features/sharing/lib/sharedWithMeText";
+
+describe("shell wording (6.3)", () => {
+  it("has the agreed sentences", () => {
+    expect(SHARED_SIGNED_OUT).toBe("Sign in under Settings, then Sync, to see notes shared with you.");
+    expect(SHARED_REFRESH).toBe("Refresh");
+    expect(SHARED_TRY_AGAIN).toBe("Try again");
+    expect(SHARED_PICK).toBe("Select a share to read it.");
+    expect(SHARED_UNTITLED).toBe("Untitled");
+  });
+});

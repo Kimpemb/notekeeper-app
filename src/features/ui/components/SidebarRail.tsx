@@ -68,6 +68,9 @@ export function SidebarRail() {
   const calendarOpen          = useUIStore((s) => s.calendarOpen);
   const openCalendar          = useUIStore((s) => s.openCalendar);
   const closeCalendar         = useUIStore((s) => s.closeCalendar);
+  const sharedOpen            = useUIStore((s) => s.sharedOpen);
+  const openShared            = useUIStore((s) => s.openShared);
+  const closeShared           = useUIStore((s) => s.closeShared);
   const yellowCount           = useCalendarStore((s) => s.yellowCount);
   const todayBlueCount        = useCalendarStore((s) => s.todayBlueCount);
   const goalsOpen             = useUIStore((s) => s.activeSidebarPanel === "goals");
@@ -140,6 +143,18 @@ export function SidebarRail() {
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
           <circle cx="12" cy="12" r="9"/>
           <polyline points="12 7 12 12 15.5 14"/>
+        </svg>
+      </RailButton>
+
+      {/* Shared with me (M6): a note with a small person */}
+      <RailButton label="Shared with me" active={sharedOpen} accent onClick={() => sharedOpen ? closeShared() : openShared()}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/>
+          <path d="M13 3l5 5v2"/>
+          <line x1="7.5" y1="9" x2="10.5" y2="9"/>
+          <line x1="7.5" y1="13" x2="9.5" y2="13"/>
+          <circle cx="17" cy="15" r="2.2"/>
+          <path d="M12.8 21.5c.4-2.2 2.1-3.3 4.2-3.3s3.8 1.1 4.2 3.3"/>
         </svg>
       </RailButton>
 
