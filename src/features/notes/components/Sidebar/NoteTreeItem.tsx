@@ -6,6 +6,8 @@ import { ConfirmModal } from "@/features/ui/components/ConfirmModal";
 import { MoveNoteModal } from "@/features/ui/components/MoveNoteModal";
 import { ShareDialog } from "@/features/sharing/components/ShareDialog";
 import { useCopyIdStore } from "@/features/sharing/store/useCopyIdStore";
+import { useShareMarkerStore } from "@/features/sharing/store/useShareMarkerStore";
+import { markerTooltip } from "@/features/sharing/lib/shareMarker";
 import { canOfferShare } from "@/features/sharing/lib/shareEligibility";
 import type { Note, BookmarkGroup } from "@/types";
 
@@ -184,6 +186,8 @@ export function NoteTreeItem({
   const [ragExcludeOpen, setRagExcludeOpen]   = useState(false);
   const [shareOpen, setShareOpen]             = useState(false);
   const copyIds = useCopyIdStore((s) => s.ids);
+  // How many people this note is shared with, or undefined when it is not shared (5.6).
+  const sharedPeople = useShareMarkerStore((s) => s.marks.get(noteId));
   const [focusedItem, setFocusedItem] = useState<ContextItemId>("new-sub-note");
   
   // ─── Group picker state ───────────────────────────────────────────────────
@@ -251,6 +255,7 @@ export function NoteTreeItem({
   // once; every row asks, the store ignores repeats.
   useEffect(() => {
     if (!useCopyIdStore.getState().loaded) void useCopyIdStore.getState().load();
+    if (!useShareMarkerStore.getState().loaded) void useShareMarkerStore.getState().load();
   }, []);
 
   useEffect(() => {
@@ -552,6 +557,16 @@ export function NoteTreeItem({
                 </svg>
               </span>
             )}
+            {sharedPeople !== undefined && (
+              <span className="shrink-0 opacity-40" title={markerTooltip(sharedPeople)}>
+                <svg width="9" height="9" viewBox="0 0 10 10" fill="none">
+                  <circle cx="2" cy="5" r="1.4" stroke="currentColor" strokeWidth="1.1"/>
+                  <circle cx="8" cy="2" r="1.4" stroke="currentColor" strokeWidth="1.1"/>
+                  <circle cx="8" cy="8" r="1.4" stroke="currentColor" strokeWidth="1.1"/>
+                  <path d="M3.3 4.4L6.7 2.6M3.3 5.6L6.7 7.4" stroke="currentColor" strokeWidth="1.1"/>
+                </svg>
+              </span>
+            )}
             {isRagExcluded && (
               <span className="shrink-0 opacity-40" title="Excluded from search">
                 <svg width="9" height="9" viewBox="0 0 10 10" fill="none">
@@ -602,7 +617,7 @@ export function NoteTreeItem({
             onClick={() => triggerItem("bookmark")} 
           />
           {canShare && (
-            <CtxItem label="Share..." id="share" focused={focusedItem === "share"} onHover={() => setFocusedItem("share")} onClick={() => triggerItem("share")} />
+            <CtxItem label={sharedPeople !== undefined ? "Sharing..." : "Share..."} id="share" focused={focusedItem === "share"} onHover={() => setFocusedItem("share")} onClick={() => triggerItem("share")} />
           )}
           <div className="my-1 border-t border-idemora-border" />
           <CtxItem

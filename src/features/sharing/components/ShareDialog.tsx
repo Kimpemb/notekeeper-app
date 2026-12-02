@@ -28,6 +28,7 @@ import {
   type EndKind,
 } from "@/features/sharing/lib/shareManage";
 import { endShare } from "@/features/sharing/lib/shareEndLive";
+import { useShareMarkerStore } from "@/features/sharing/store/useShareMarkerStore";
 import type { PreviewSummary } from "@/features/sharing/lib/sharePreview";
 import {
   checkAfterLookup,
@@ -88,6 +89,13 @@ export function ShareDialog({ noteId, onClose }: Props) {
     return () => { cancelled = true; };
   }, [ready, noteId]);
 
+  // Keep the sidebar marker in step with what the dialog finds (5.6).
+  useEffect(() => {
+    if (!info) return;
+    if (info.kind === "active") void useShareMarkerStore.getState().set(noteId, info.people.length);
+    else if (info.kind === "none") void useShareMarkerStore.getState().clear(noteId);
+  }, [info, noteId]);
+
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") { e.preventDefault(); if (!workingRef.current) onClose(); }
@@ -109,6 +117,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
       const isRepublish = await hasLinkedShare(noteId);
       const outcome = await publishAndShare(noteId, { userIds: people.map((p) => p.userId) });
       screen = runScreen(outcome, { isRepublish });
+      if (outcome.ok) void useShareMarkerStore.getState().set(noteId, outcome.share.grantsTotal);
     } catch (err) {
       console.warn("[share] run failed:", err);
       screen = { kind: "failed", text: classifyError(err, "apply").text };
@@ -191,6 +200,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
     try {
       const outcome = await publishAndShare(noteId, { userIds: [] });
       screen = runScreen(outcome, { isRepublish: true, addingPeople: false });
+      if (outcome.ok) void useShareMarkerStore.getState().set(noteId, outcome.share.grantsTotal);
     } catch (err) {
       console.warn("[share] publish again failed:", err);
       screen = { kind: "failed", text: classifyError(err, "apply").text };
