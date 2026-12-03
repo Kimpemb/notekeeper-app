@@ -1,7 +1,7 @@
 // M6 slice 6.6: the reader side is read-only and stays inside the sharing folder. Checked on the
 // source text (these files are never imported here).
-//  1. The live loaders only read: no insert, update, upsert or delete, and the only rpc is
-//     get_profiles.
+//  1. The live loaders only read: no insert, update, upsert or delete, and the only rpcs are
+//     get_profiles and my_share_roots (both stable, select-only server functions).
 //  2. Nothing outside src/features/sharing uses the reader stores, the reader state machines or
 //     the live loaders, so shared notes cannot leak into the rest of the app.
 import { describe, expect, it } from "vitest";
@@ -34,10 +34,10 @@ describe("shared loaders are read-only (6.6)", () => {
     }
   });
 
-  it("calls no rpc except get_profiles", () => {
+  it("calls no rpc except get_profiles and my_share_roots", () => {
     const code = codeOf(LOADERS);
     const rpcs = Array.from(code.matchAll(/\.rpc\(\s*"([^"]+)"/g)).map((m) => m[1]);
-    expect(rpcs.every((n) => n === "get_profiles")).toBe(true);
+    expect(rpcs.every((n) => n === "get_profiles" || n === "my_share_roots")).toBe(true);
     expect(code.match(/\.rpc\(/g)?.length ?? 0).toBe(rpcs.length);
   });
 });

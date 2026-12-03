@@ -12,6 +12,7 @@ import { supabase } from "@/features/sync/db/supabaseClient";
 import {
   NO_ACCESS,
   loadFailure,
+  type LoadFailure,
   type ShareTreeResult,
   type SharedListResult,
   type SharedNoteResult,
@@ -19,9 +20,11 @@ import {
 import {
   buildShareList,
   buildShareTree,
+  grantsFromRoots,
   isoToMs,
   newestUpdated,
   type GrantRow,
+  type MyRootRow,
   type ProfileRow,
   type RootRow,
   type TreeRow,
@@ -32,9 +35,30 @@ async function myUserId(): Promise<string | null> {
   return data.session?.user?.id ?? null;
 }
 
+/** Migration F missing on the server: PostgREST answers PGRST202, Postgres 42883. */
+function functionMissing(err: { code?: string | null; message?: string }): boolean {
+  return err.code === "PGRST202" || err.code === "42883" || (err.message ?? "").includes("my_share_roots");
+}
+
+/**
+ * The grant rows the list is built from. Team access has no grant row, so it comes from
+ * my_share_roots(). Filtering by user_id in the fallback matters: an author also sees the grants
+ * on their own roots.
+ */
+async function loadMyGrants(me: string): Promise<GrantRow[] | LoadFailure> {
+  const rpcRes = await supabase.rpc("my_share_roots");
+  if (!rpcRes.error) return grantsFromRoots((rpcRes.data ?? []) as MyRootRow[]);
+  if (!functionMissing(rpcRes.error)) return loadFailure(rpcRes.error);
+
+  const grantRes = await supabase.from("note_shares").select("note_id, role").eq("user_id", me);
+  if (grantRes.error) return loadFailure(grantRes.error);
+  return (grantRes.data ?? []) as GrantRow[];
+}
+
 /**
  * Every share root someone has granted me, newest first.
- * 1. My own grant rows (filtered by user_id: an author also sees the grants on their own roots).
+ * 1. The roots I may read, direct or through a team: one server call (my_share_roots). Before
+ *    migration F is on the server it does not exist, so the old direct-grant query is the fallback.
  * 2. The root notes by id (the reader select policy allows it).
  * 3. get_profiles for the owners. A failure here is tolerated: authors show as "Unknown sender".
  * 4. The newest updated_at of each share's tree (M6-E), one small query per root so the 1,000-row
@@ -45,9 +69,8 @@ export async function loadSharedWithMe(): Promise<SharedListResult> {
     const me = await myUserId();
     if (!me) return loadFailure(new Error("signed out"));
 
-    const grantRes = await supabase.from("note_shares").select("note_id, role").eq("user_id", me);
-    if (grantRes.error) return loadFailure(grantRes.error);
-    const grants = (grantRes.data ?? []) as GrantRow[];
+    const grants = await loadMyGrants(me);
+    if (!Array.isArray(grants)) return grants;
     if (grants.length === 0) return { ok: true, items: [] };
 
     const rootRes = await supabase

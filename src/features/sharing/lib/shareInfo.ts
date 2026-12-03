@@ -4,6 +4,7 @@
 // who have access (handles come from get_profiles) and the state line. No DB, no network.
 
 import { buildStateLine } from "@/features/sharing/lib/shareDialogText";
+import type { TeamAttachRow } from "@/features/sharing/lib/teamsCore";
 
 export interface GrantRow {
   user_id: string;
@@ -41,24 +42,25 @@ export function roleText(role: string): string {
   }
 }
 
+/** "@handle" or "@handle · Display Name"; the fallback when the profile is not visible. */
+export function personLabel(p: ProfileRow | undefined): string {
+  if (!p) return UNKNOWN_PERSON;
+  return p.display_name ? `@${p.handle} · ${p.display_name}` : `@${p.handle}`;
+}
+
 /** One row per grant, sorted by label. A grantee with no visible profile gets the fallback label. */
 export function buildPeopleRows(grants: readonly GrantRow[], profiles: readonly ProfileRow[]): PersonRow[] {
   const byId = new Map(profiles.map((p) => [p.user_id, p]));
   const rows = grants.map((g): PersonRow => {
     const p = byId.get(g.user_id);
-    const label = p
-      ? p.display_name
-        ? `@${p.handle} · ${p.display_name}`
-        : `@${p.handle}`
-      : UNKNOWN_PERSON;
-    return { userId: g.user_id, handle: p ? p.handle : null, label, role: roleText(g.role) };
+    return { userId: g.user_id, handle: p ? p.handle : null, label: personLabel(p), role: roleText(g.role) };
   });
   return rows.sort((a, b) => a.label.localeCompare(b.label));
 }
 
 export type ShareInfo =
   | { kind: "none" }
-  | { kind: "active"; rootCopyId: string; people: PersonRow[]; changed: number }
+  | { kind: "active"; rootCopyId: string; people: PersonRow[]; teams: TeamAttachRow[]; changed: number }
   | { kind: "error"; text: string };
 
 /** The state line for an active share (always linked: unlinked shares are treated as no share). */

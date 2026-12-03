@@ -5,7 +5,8 @@
 //
 // Order: the local mirror finds the LINKED share of this source root; the server says whether
 // that copy is still shared (Stop sharing clears the flag but keeps the mirror, decision 193);
-// grants and handles come from the server; "changed" is a local comparison (countChangedSources).
+// grants, attached teams and handles come from the server; "changed" is a local comparison
+// (countChangedSources).
 
 import { getDb } from "@/features/notes/db/client";
 import { supabase } from "@/features/sync/db/supabaseClient";
@@ -15,6 +16,7 @@ import { loadPublishState } from "@/features/sharing/lib/publishMirror";
 import { loadVault } from "@/features/sharing/lib/publishLive";
 import { countChangedSources } from "@/features/sharing/lib/shareDialogText";
 import { buildPeopleRows, type GrantRow, type ProfileRow, type ShareInfo } from "@/features/sharing/lib/shareInfo";
+import { loadRootTeams } from "@/features/sharing/lib/teamsLive";
 
 /** Never throws. kind "none" means: no linked share, or it was stopped. The form is shown. */
 export async function loadShareInfo(sourceRootId: string): Promise<ShareInfo> {
@@ -47,6 +49,12 @@ export async function loadShareInfo(sourceRootId: string): Promise<ShareInfo> {
       else console.warn("[share] get_profiles failed:", profRes.error.message);
     }
 
+    // Teams this share is attached to. A failure (migration F not on this server yet, or offline)
+    // shows the people list without team rows instead of failing the dialog.
+    const teamsRes = await loadRootTeams(rootCopyId);
+    const teams = teamsRes.ok ? teamsRes.teams : [];
+    if (!teamsRes.ok) console.warn("[share] team rows unavailable:", teamsRes.text);
+
     const state = await loadPublishState();
     const { vault, revisions } = await loadVault(sourceRootId);
     const plan = planPublish({
@@ -71,7 +79,7 @@ export async function loadShareInfo(sourceRootId: string): Promise<ShareInfo> {
       });
     }
 
-    return { kind: "active", rootCopyId, people: buildPeopleRows(grants, profiles), changed };
+    return { kind: "active", rootCopyId, people: buildPeopleRows(grants, profiles), teams, changed };
   } catch (err) {
     console.warn("[share] info failed:", err);
     return { kind: "error", text: classifyError(err, "load").text };

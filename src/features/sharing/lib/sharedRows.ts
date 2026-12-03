@@ -12,6 +12,24 @@ export interface GrantRow {
   role: string;
 }
 
+/** One row of the server function my_share_roots(): a root I can read, direct or through a team. */
+export interface MyRootRow {
+  root_id: string;
+  role: string;
+}
+
+/** The list builder's input shape. my_share_roots already dedupes; this keeps one row per root anyway. */
+export function grantsFromRoots(rows: readonly MyRootRow[]): GrantRow[] {
+  const seen = new Set<string>();
+  const out: GrantRow[] = [];
+  for (const r of rows) {
+    if (seen.has(r.root_id)) continue;
+    seen.add(r.root_id);
+    out.push({ note_id: r.root_id, role: r.role });
+  }
+  return out;
+}
+
 export interface RootRow {
   id: string;
   title: string | null;

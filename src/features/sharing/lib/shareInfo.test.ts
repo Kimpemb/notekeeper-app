@@ -42,10 +42,10 @@ describe("roleText", () => {
 describe("activeStateLine", () => {
   it("builds the linked state line", () => {
     const people = buildPeopleRows([{ user_id: "u1", role: "read" }], []);
-    expect(activeStateLine({ kind: "active", rootCopyId: "c", people, changed: 3 })).toBe(
+    expect(activeStateLine({ kind: "active", rootCopyId: "c", people, teams: [], changed: 3 })).toBe(
       "Shared with 1 person · Linked · 3 notes changed since last publish"
     );
-    expect(activeStateLine({ kind: "active", rootCopyId: "c", people, changed: 0 })).toBe(
+    expect(activeStateLine({ kind: "active", rootCopyId: "c", people, teams: [], changed: 0 })).toBe(
       "Shared with 1 person · Linked · Up to date"
     );
   });

@@ -4,6 +4,7 @@ import {
   buildShareList,
   buildShareTree,
   countTree,
+  grantsFromRoots,
   isoToMs,
   newestUpdated,
   type TreeRow,
@@ -138,5 +139,23 @@ describe("times", () => {
     ];
     expect(newestUpdated(rows)).toBe(Date.UTC(2026, 11, 1));
     expect(newestUpdated([row("x", null)])).toBeNull();
+  });
+});
+
+describe("grantsFromRoots", () => {
+  it("maps my_share_roots rows to the list builder's grant shape, one per root", () => {
+    expect(
+      grantsFromRoots([
+        { root_id: "r1", role: "read" },
+        { root_id: "r2", role: "suggest" },
+        { root_id: "r1", role: "read" },
+      ])
+    ).toEqual([
+      { note_id: "r1", role: "read" },
+      { note_id: "r2", role: "suggest" },
+    ]);
+  });
+  it("returns nothing for no roots", () => {
+    expect(grantsFromRoots([])).toEqual([]);
   });
 });
