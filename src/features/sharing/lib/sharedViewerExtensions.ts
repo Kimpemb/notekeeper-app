@@ -262,6 +262,7 @@ const ViewerDateChip = Node.create({
 });
 
 // ── Sub-pages, PDF links, block references ───────────────────────────────────────────────────────
+const SUBPAGE_ICON = `<svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M4 2h6l3 3v9a1 1 0 01-1 1H4a1 1 0 01-1-1V3a1 1 0 011-1z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M10 2v3h3" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M6 8h4M6 11h3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>`;
 const ViewerSubPage = Node.create({
   name: "subPage",
   group: "block",
@@ -283,7 +284,12 @@ const ViewerSubPage = Node.create({
         "flex items-center gap-2.5 px-1 py-1.5 rounded-md text-base text-idemora-text-normal cursor-pointer hover:text-blue-400"
       );
       if (node.attrs.noteId) row.setAttribute(SHARE_NOTE_ATTR, String(node.attrs.noteId));
-      row.textContent = `\u{1F4C4} ${String(node.attrs.title || "Untitled")}`;
+      // Same outline icon as the editor's sub-page row (not the emoji).
+      const icon = make("span", "shrink-0 text-idemora-text-muted");
+      icon.innerHTML = SUBPAGE_ICON;
+      const label = make("span", "flex-1 select-none");
+      label.textContent = String(node.attrs.title || "Untitled");
+      row.append(icon, label);
       dom.append(row);
       return { dom };
     };
