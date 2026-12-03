@@ -11,6 +11,7 @@ import { useSharedWithMeStore } from "@/features/sharing/store/useSharedWithMeSt
 import { useSharedReaderStore } from "@/features/sharing/store/useSharedReaderStore";
 import { SharedTree } from "@/features/sharing/components/SharedTree";
 import { SharedDocument } from "@/features/sharing/components/SharedDocument";
+import { CloneButton } from "@/features/sharing/components/CloneButton";
 import {
   SHARED_EMPTY,
   SHARED_LOADING,
@@ -222,7 +223,7 @@ export function SharedWithMeView() {
             </h2>
             <p className="mt-1 text-sm text-idemora-text-muted">{byline}</p>
           </div>
-          {/* Back / forward inside the share, then the Clone button's reserved place (M7, decision 221) */}
+          {/* Back / forward inside the share, then the Clone button (M7, decision 221) */}
           <div data-shared-actions className="shrink-0 flex items-center gap-1">
             <button
               onClick={() => void useSharedReaderStore.getState().back()}
@@ -242,6 +243,7 @@ export function SharedWithMeView() {
             >
               ›
             </button>
+            <CloneButton noteId={note.id} title={note.title || SHARED_UNTITLED} />
           </div>
         </div>
         <div className="mt-4">
