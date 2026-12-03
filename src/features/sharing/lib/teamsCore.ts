@@ -168,6 +168,52 @@ export function buildAttachRows(input: {
   return rows.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+// ---------------------------------------------------------------- what a team has attached (F117)
+
+export interface TeamAttachmentView {
+  rootId: string;
+  /** The share root's title, "Untitled" when blank, or "A shared note" when it cannot be read. */
+  title: string;
+  /** "added by you", "added by @amy", or "added by someone". */
+  byText: string;
+  /** The team owner, or the person who added it, may detach it. */
+  canDetach: boolean;
+}
+
+export const UNKNOWN_ROOT_TITLE = "A shared note";
+
+/**
+ * What one team has attached, for the team's card. The owner needs this (a removed member's notes
+ * stay attached until detached, decision T-F). roots holds the share roots I could read.
+ */
+export function buildTeamAttachments(input: {
+  me: string;
+  teamOwnerId: string;
+  attachments: readonly { root_id: string; shared_by: string }[];
+  roots: readonly { id: string; title: string }[];
+  profiles: readonly ProfileRow[];
+}): TeamAttachmentView[] {
+  const rootById = new Map(input.roots.map((r) => [r.id, r]));
+  const profileById = new Map(input.profiles.map((p) => [p.user_id, p]));
+  const seen = new Set<string>();
+  const rows: TeamAttachmentView[] = [];
+  for (const a of input.attachments) {
+    if (seen.has(a.root_id)) continue;
+    seen.add(a.root_id);
+    const root = rootById.get(a.root_id);
+    const title = root ? root.title.trim() || "Untitled" : UNKNOWN_ROOT_TITLE;
+    const p = profileById.get(a.shared_by);
+    const byText = a.shared_by === input.me ? "added by you" : p ? `added by @${p.handle}` : "added by someone";
+    rows.push({
+      rootId: a.root_id,
+      title,
+      byText,
+      canDetach: a.shared_by === input.me || input.teamOwnerId === input.me,
+    });
+  }
+  return rows.sort((a, b) => a.title.localeCompare(b.title));
+}
+
 /** Teams I belong to that this share is not attached to yet (the share dialog's picker). */
 export function teamsAvailableToAttach(teams: readonly TeamView[], attached: readonly TeamAttachRow[]): TeamView[] {
   const taken = new Set(attached.map((a) => a.teamId));

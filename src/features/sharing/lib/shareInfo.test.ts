@@ -50,3 +50,12 @@ describe("activeStateLine", () => {
     );
   });
 });
+
+describe("activeStateLine with teams", () => {
+  it("says a team-only share is shared with a team, not with no one", () => {
+    const teams = [{ teamId: "t1", name: "Design", memberCount: 3, label: "Design · 3 people", canDetach: true }];
+    expect(activeStateLine({ kind: "active", rootCopyId: "c", people: [], teams, changed: 0 })).toBe(
+      "Shared with 1 team · Linked · Up to date"
+    );
+  });
+});

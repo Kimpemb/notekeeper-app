@@ -183,14 +183,21 @@ export function previewLines(
 
 export interface StateLineInput {
   people: number;
+  /** Teams the share is attached to (M9). Defaults to 0. */
+  teams?: number;
   state: "linked" | "unlinked";
   /** Source notes changed or added since the last publish (see countChangedSources). */
   changed: number;
 }
 
-/** "Shared with 2 people · Linked · 3 notes changed since last publish" */
+/** "Shared with 2 people and 1 team · Linked · 3 notes changed since last publish" */
 export function buildStateLine(s: StateLineInput): string {
-  const who = s.people === 0 ? "Shared with no one" : `Shared with ${noun(s.people, "person", "people")}`;
+  const teams = s.teams ?? 0;
+  const targets = [
+    ...(s.people > 0 ? [noun(s.people, "person", "people")] : []),
+    ...(teams > 0 ? [noun(teams, "team", "teams")] : []),
+  ];
+  const who = targets.length === 0 ? "Shared with no one" : `Shared with ${targets.join(" and ")}`;
   if (s.state === "unlinked") return `${who} · Unlinked · no longer updated`;
   const what =
     s.changed === 0 ? "Up to date" : `${noun(s.changed, "note", "notes")} changed since last publish`;

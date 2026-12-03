@@ -14,6 +14,7 @@ import { lookupHandle } from "@/features/sharing/lib/handlesLive";
 import type { ProfileRow } from "@/features/sharing/lib/shareInfo";
 import {
   buildAttachRows,
+  buildTeamAttachments,
   buildTeams,
   checkTeamName,
   nothingChangedText,
@@ -21,6 +22,7 @@ import {
   type AttachmentRow,
   type TeamAction,
   type TeamAttachRow,
+  type TeamAttachmentView,
   type TeamMemberRow,
   type TeamRow,
   type TeamView,
@@ -31,6 +33,7 @@ export type TeamsResult = { ok: true; teams: TeamView[] } | { ok: false; text: s
 export type CreateTeamResult = { ok: true; id: string; name: string } | { ok: false; text: string };
 export type AddMemberResult = { ok: true; handle: string } | { ok: false; text: string };
 export type RootTeamsResult = { ok: true; teams: TeamAttachRow[] } | { ok: false; text: string };
+export type TeamAttachmentsResult = { ok: true; rows: TeamAttachmentView[] } | { ok: false; text: string };
 
 const PROFILE_CHUNK = 200;
 
@@ -220,6 +223,37 @@ export async function loadRootTeams(rootId: string): Promise<RootTeamsResult> {
     return { ok: true, teams: buildAttachRows({ me, attachments, teams, memberCounts: counts }) };
   } catch (err) {
     console.warn("[teams] root teams failed:", err);
+    return fail(err, "attach", "load");
+  }
+}
+
+/**
+ * What one team has attached (F117), for the team's card. Titles come from the notes the caller
+ * may read; a root that cannot be read shows a plain fallback. Names are best effort.
+ */
+export async function loadTeamAttachments(team: { id: string; ownerId: string }): Promise<TeamAttachmentsResult> {
+  try {
+    const me = await myUserId();
+    if (!me) return fail({ message: "not_signed_in" }, "attach", "load");
+
+    const attRes = await supabase.from("team_shared_roots").select("root_id, shared_by").eq("team_id", team.id);
+    if (attRes.error) return fail(attRes.error, "attach", "load");
+    const attachments = (attRes.data ?? []) as { root_id: string; shared_by: string }[];
+    if (attachments.length === 0) return { ok: true, rows: [] };
+
+    const rootRes = await supabase
+      .from("notes")
+      .select("id, title")
+      .in("id", attachments.map((a) => a.root_id));
+    const roots = rootRes.error ? [] : ((rootRes.data ?? []) as { id: string; title: string }[]);
+
+    const profiles = await fetchProfiles(attachments.map((a) => a.shared_by));
+    return {
+      ok: true,
+      rows: buildTeamAttachments({ me, teamOwnerId: team.ownerId, attachments, roots, profiles }),
+    };
+  } catch (err) {
+    console.warn("[teams] team attachments failed:", err);
     return fail(err, "attach", "load");
   }
 }

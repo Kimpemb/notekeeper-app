@@ -38,6 +38,7 @@ import {
   removePerson,
   type Person,
 } from "@/features/sharing/lib/sharePeople";
+import { ShareTeamsBlock } from "@/features/sharing/components/ShareTeamsBlock";
 
 interface Props {
   noteId: string;
@@ -283,7 +284,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
               {notice && <p className="text-xs text-idemora-text-muted mt-2">{notice}</p>}
               <p className="text-xs font-medium text-idemora-text-muted mt-4 mb-1.5">People with access</p>
               {info.people.length === 0 ? (
-                <p className="text-xs text-idemora-text-muted">No one yet.</p>
+                <p className="text-xs text-idemora-text-muted">{info.teams.length > 0 ? "No one directly." : "No one yet."}</p>
               ) : (
                 <ul className="space-y-1">
                   {info.people.map((p) => (
@@ -361,6 +362,13 @@ export function ShareDialog({ noteId, onClose }: Props) {
                 </div>
               )}
               {fieldError && <p className="text-xs text-red-400 mt-1.5">{fieldError}</p>}
+              <ShareTeamsBlock
+                rootCopyId={info.rootCopyId}
+                teams={info.teams}
+                disabled={manageBusy || removing !== null || confirmEnd !== null}
+                onChanged={refreshInfo}
+                onNotice={setNotice}
+              />
               {confirmEnd && (
                 <div className="mt-3 rounded-md border border-idemora-border bg-idemora-bg-secondary p-3">
                   <p className="text-sm text-idemora-text-normal leading-relaxed">{END_CONFIRM_TEXT[confirmEnd]}</p>

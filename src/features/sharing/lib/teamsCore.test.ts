@@ -2,8 +2,10 @@
 import { describe, expect, it } from "vitest";
 import {
   TEAM_CAP,
+  UNKNOWN_ROOT_TITLE,
   UNKNOWN_TEAM,
   buildAttachRows,
+  buildTeamAttachments,
   buildTeams,
   checkTeamName,
   detachConfirmText,
@@ -200,5 +202,58 @@ describe("wording", () => {
   it("has a distinct sentence for each delete that matched nothing", () => {
     const texts = (["member_remove", "detach", "delete", "rename"] as const).map(nothingChangedText);
     expect(new Set(texts).size).toBe(4);
+  });
+});
+
+describe("buildTeamAttachments", () => {
+  const base = {
+    me: "me",
+    teamOwnerId: "me",
+    roots: [
+      { id: "r1", title: "Specs" },
+      { id: "r2", title: "   " },
+    ],
+    profiles,
+  };
+
+  it("shows title and who added it, sorted by title", () => {
+    const rows = buildTeamAttachments({
+      ...base,
+      attachments: [
+        { root_id: "r1", shared_by: "u2" },
+        { root_id: "r2", shared_by: "me" },
+      ],
+    });
+    expect(rows.map((r) => r.title)).toEqual(["Specs", "Untitled"]);
+    expect(rows.map((r) => r.byText)).toEqual(["added by @amy", "added by you"]);
+  });
+
+  it("falls back when the root or the person cannot be read", () => {
+    const rows = buildTeamAttachments({ ...base, attachments: [{ root_id: "gone", shared_by: "ghost" }] });
+    expect(rows[0].title).toBe(UNKNOWN_ROOT_TITLE);
+    expect(rows[0].byText).toBe("added by someone");
+  });
+
+  it("de-duplicates a root", () => {
+    const rows = buildTeamAttachments({
+      ...base,
+      attachments: [
+        { root_id: "r1", shared_by: "u2" },
+        { root_id: "r1", shared_by: "u2" },
+      ],
+    });
+    expect(rows).toHaveLength(1);
+  });
+
+  it("lets the team owner detach anything, a member only their own", () => {
+    const attachments = [
+      { root_id: "r1", shared_by: "u2" },
+      { root_id: "r2", shared_by: "me" },
+    ];
+    const asOwner = buildTeamAttachments({ ...base, attachments });
+    expect(asOwner.every((r) => r.canDetach)).toBe(true);
+    const asMember = buildTeamAttachments({ ...base, teamOwnerId: "u2", attachments });
+    expect(asMember.find((r) => r.rootId === "r1")?.canDetach).toBe(false);
+    expect(asMember.find((r) => r.rootId === "r2")?.canDetach).toBe(true);
   });
 });

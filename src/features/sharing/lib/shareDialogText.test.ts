@@ -132,6 +132,17 @@ describe("buildStateLine", () => {
       "Shared with no one · Linked · Up to date"
     );
   });
+  it("counts teams next to people (F116)", () => {
+    expect(buildStateLine({ people: 2, teams: 1, state: "linked", changed: 0 })).toBe(
+      "Shared with 2 people and 1 team · Linked · Up to date"
+    );
+    expect(buildStateLine({ people: 0, teams: 2, state: "linked", changed: 1 })).toBe(
+      "Shared with 2 teams · Linked · 1 note changed since last publish"
+    );
+    expect(buildStateLine({ people: 1, teams: 0, state: "unlinked", changed: 0 })).toBe(
+      "Shared with 1 person · Unlinked · no longer updated"
+    );
+  });
 });
 
 describe("countChangedSources", () => {

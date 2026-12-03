@@ -65,5 +65,5 @@ export type ShareInfo =
 
 /** The state line for an active share (always linked: unlinked shares are treated as no share). */
 export function activeStateLine(info: Extract<ShareInfo, { kind: "active" }>): string {
-  return buildStateLine({ people: info.people.length, state: "linked", changed: info.changed });
+  return buildStateLine({ people: info.people.length, teams: info.teams.length, state: "linked", changed: info.changed });
 }
