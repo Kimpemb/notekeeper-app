@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useMemo } from "react";
 import { useUIStore } from "@/features/ui/store/useUIStore";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useVisibleNotes } from "@/features/sharing/hooks/useVisibleNotes";
+import { shareActiveNote } from "@/features/sharing/lib/shareActiveNote";
 import type { Note } from "@/types";
 
 // ── Breadcrumb builder ────────────────────────────────────────────────────────
@@ -275,6 +276,7 @@ const SHORTCUTS = [
   { label: "Explain note",            keys: ["Ctrl", "Shift", "E"] },
   { label: "Toggle AI chat",          keys: ["Ctrl", "Shift", "A"] },
   { label: "Toggle Shared with me",   keys: ["Ctrl", "Shift", "M"] },
+  { label: "Share open note",         keys: ["Ctrl", "Shift", "D"] },
   { label: "Keyboard shortcuts",      keys: ["Ctrl", "Shift", "?"] },
   { label: "Voice typing",            keys: ["Win+H", "Fn twice"] },
 ];
@@ -412,6 +414,10 @@ const replacePane2Tab = useUIStore((s) => s.replacePane2Tab);
     {
       kind: "action", id: "toggle-tips", label: "Toggle Tips Panel", hint: "Ctrl+Shift+I",
       action: () => { toggleTips(); closePalette(); },
+    },
+    {
+      kind: "action", id: "share-note", label: "Share Note...", hint: "Ctrl+Shift+D",
+      action: () => { closePalette(); shareActiveNote(); },
     },
     {
       kind: "action", id: "toggle-shared", label: "Toggle Shared with me", hint: "Ctrl+Shift+M",

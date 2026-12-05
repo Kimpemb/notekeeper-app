@@ -22,6 +22,7 @@ import { FileTreePanel } from "@/features/notes/components/FileTree/FileTreePane
 import { GraphView, type GraphViewHandle } from "@/features/graph/GraphView";
 import { CalendarView, type CalendarViewHandle } from "@/features/calendar/components/CalendarView"; 
 import { SharedWithMeView } from "@/features/sharing/components/SharedWithMeView";
+import { shareActiveNote } from "@/features/sharing/lib/shareActiveNote";
 import { prosemirrorToMarkdown } from "@/lib/exporters/markdown";
 import { exportToPdf } from "@/lib/exporters/pdf";
 import { exportToDocx } from "@/lib/exporters/docx";
@@ -584,6 +585,11 @@ if (ctrl && e.shiftKey && e.key.toLowerCase() === "c") {
   if (calendarOpen) { calendarViewRef.current?.animatedClose(); } else { openCalendar(); }
 }
     if (ctrl && e.key === ",") { e.preventDefault(); openSettings(); }
+    // Ctrl+Shift+D: open the share dialog for the note open in the active pane (UI-A2).
+    if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase() === "d") {
+      e.preventDefault();
+      shareActiveNote();
+    }
     // Ctrl+Shift+M: toggle "Shared with me" (UI-B), same effect as its rail button.
     if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase() === "m") {
       e.preventDefault();

@@ -50,7 +50,7 @@ export const ShareButton = memo(({ noteId, paneId }: { noteId: string; paneId: n
     <>
       <button
         onClick={() => setOpen(true)}
-        title={view.title}
+        title={`${view.title} (Ctrl+Shift+D)`}
         aria-label={view.title}
         className={BASE + (view.shared ? SHARED : PLAIN)}
       >
