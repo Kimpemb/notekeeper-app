@@ -290,7 +290,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
           {state.kind === "ready" && !working && result === null && info?.kind === "active" && (
             <>
               <p className="text-sm text-idemora-text-muted leading-relaxed">{activeStateLine(info)}</p>
-              <ReviewChanges sourceRootId={noteId} disabled={working || manageBusy} />
+              <ReviewChanges sourceRootId={noteId} disabled={working || manageBusy} onPublished={() => void refreshInfo()} />
               {notice && <p className="text-xs text-idemora-text-muted mt-2">{notice}</p>}
               <p className="text-xs font-medium text-idemora-text-muted mt-4 mb-1.5">People with access</p>
               {info.people.length === 0 ? (
@@ -509,9 +509,10 @@ export function ShareDialog({ noteId, onClose }: Props) {
             <button
               onClick={() => void publishAgain()}
               disabled={manageBusy || removing !== null || confirmEnd !== null}
+              title="Publishes every change and ignores the ticks in Review changes. Edits made in the copy are overwritten."
               className="px-4 py-2 rounded-md text-sm text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600"
             >
-              Publish again
+              Publish all changes
             </button>
           )}
           {state.kind === "ready" && !working && result === null && info?.kind === "none" && (
