@@ -41,6 +41,7 @@ import {
   type WriteTally,
 } from "@/features/sharing/lib/publishWrite";
 import { findOrphanCopies, orphanTops, type StoredLink } from "@/features/sharing/lib/shareActionsCore";
+import { revisionsForRecord } from "@/features/sharing/lib/publishSelectedCore";
 import { useCopyIdStore } from "@/features/sharing/store/useCopyIdStore";
 
 type OkPlan = Extract<PublishPlanResult, { ok: true }>;
@@ -126,7 +127,11 @@ async function afterWrite(noteId: string, title: string, content: string): Promi
   }
 }
 
-async function writeCopies(plan: OkPlan): Promise<WriteTally> {
+/**
+ * Writes the planned copy notes. M8.3: `only` limits the run to those copy ids (Publish
+ * selected); notes outside it are neither written nor counted.
+ */
+export async function writeCopies(plan: OkPlan, only?: ReadonlySet<string>): Promise<WriteTally> {
   const tally = emptyTally();
 
   // The container, on first use. A top-level note with the plan's pre-chosen id.
@@ -135,10 +140,11 @@ async function writeCopies(plan: OkPlan): Promise<WriteTally> {
   }
   await rememberContainer(plan.container.id);
 
-  const existing = await loadExisting(plan.notes.map((n) => n.copyId));
+  const existing = await loadExisting(plan.notes.filter((n) => !only || only.has(n.copyId)).map((n) => n.copyId));
   let touched = false;
 
   for (const n of plan.notes) {
+    if (only && !only.has(n.copyId)) continue;
     const ex = existing.get(n.copyId) ?? null;
     const decision = decideCopyWrite(ex, n);
     if (decision === "unchanged") {
@@ -285,8 +291,22 @@ export async function publishAll(rootId: string): Promise<PublishOutcome> {
   });
   if (!plan.ok) return { ok: false, reason: plan.reason };
 
+  // F125: remember what was recorded before, so a note that is skipped below keeps it.
+  const db = await getDb();
+  const before = await db.select<{ source_note_id: string; last_published_source_revision: number }[]>(
+    `SELECT source_note_id, last_published_source_revision FROM publish_links WHERE root_copy_id = $1`,
+    [plan.rootCopyId]
+  );
+  const recordedBefore = new Map(before.map((r) => [r.source_note_id, r.last_published_source_revision]));
+
   const tally = await writeCopies(plan);
   const orphans = await trashOrphans(plan, tally);
+  const recordRevisions = revisionsForRecord(
+    plan.notes,
+    new Set([...tally.skippedBusy, ...tally.skippedTrash]),
+    revisions,
+    recordedBefore
+  );
 
   // Record after the notes exist. If some copies were skipped as busy, the mirror still lists
   // them (they exist); their block map may lag until the next publish rewrites them.
@@ -294,7 +314,7 @@ export async function publishAll(rootId: string): Promise<PublishOutcome> {
     plan,
     ownerId,
     sourceRootId: rootId,
-    sourceRevisions: revisions,
+    sourceRevisions: recordRevisions,
     now: Date.now(),
     keepLinks: new Set(orphans.busy),
   });

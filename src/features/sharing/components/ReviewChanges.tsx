@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { ChangesPanel } from "@/features/sharing/components/ChangesList";
 
-export function ReviewChanges({ sourceRootId, disabled }: { sourceRootId: string; disabled: boolean }) {
+export function ReviewChanges({ sourceRootId, disabled, onPublished }: { sourceRootId: string; disabled: boolean; onPublished?: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="mt-2">
@@ -19,7 +19,7 @@ export function ReviewChanges({ sourceRootId, disabled }: { sourceRootId: string
       </button>
       {open && (
         <div className="mt-2 rounded-md border border-idemora-border bg-idemora-bg-secondary p-3">
-          <ChangesPanel sourceRootId={sourceRootId} />
+          <ChangesPanel sourceRootId={sourceRootId} onPublished={onPublished} />
         </div>
       )}
     </div>
