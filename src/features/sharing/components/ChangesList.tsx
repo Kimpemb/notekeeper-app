@@ -32,6 +32,9 @@ export function ChangesList({ rows, anyNoBase }: { rows: readonly ChangeRow[]; a
               {r.details.map((d) => (
                 <div key={d} className="text-xs text-idemora-text-muted">{d}</div>
               ))}
+              {r.blockLines.map((l, i) => (
+                <div key={i} className="text-xs text-idemora-text-normal pl-2 border-l border-idemora-border break-words">{l}</div>
+              ))}
               {r.overwritesCopyEdits && (
                 <div className="text-xs text-amber-400">Publish all would overwrite the edits in the copy.</div>
               )}

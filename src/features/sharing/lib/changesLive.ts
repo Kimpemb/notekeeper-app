@@ -18,10 +18,11 @@ import { planPublish } from "@/features/sharing/lib/publishPlan";
 import { loadPublishState } from "@/features/sharing/lib/publishMirror";
 import { loadVault } from "@/features/sharing/lib/publishLive";
 import { decideCopyWrite, type ExistingCopy } from "@/features/sharing/lib/publishWrite";
-import { diffNoteForPublish } from "@/features/sharing/lib/publishDiff";
+import { summarizeDiff } from "@/features/sharing/lib/publishDiff";
+import { diffNoteRevisions } from "@/features/notes/lib/threeWayDiff";
 import { findOrphanCopies, type StoredLink } from "@/features/sharing/lib/shareActionsCore";
 import { REFUSAL_TEXT } from "@/features/sharing/lib/shareDialogText";
-import { buildChangeRows, type ChangeInput, type ChangeRow } from "@/features/sharing/lib/changesList";
+import { blockLines, buildChangeRows, type ChangeInput, type ChangeRow } from "@/features/sharing/lib/changesList";
 
 export type ChangesResult =
   | { kind: "ok"; rows: ChangeRow[]; /** True when some listed note had no base snapshot. */ anyNoBase: boolean }
@@ -102,9 +103,10 @@ export async function loadChanges(sourceRootId: string): Promise<ChangesResult> 
 
       const pin = pinByCopy.get(n.copyId);
       const base = pin === null || pin === undefined ? null : await loadBlockMapAtRevision(n.copyId, pin);
-      const summary = diffNoteForPublish(base, await mapOf(n.content), await loadLiveBlockMap(copy.content), detailsDiffer);
+      const results = diffNoteRevisions(base, await mapOf(n.content), await loadLiveBlockMap(copy.content));
+      const summary = summarizeDiff(results, base !== null, detailsDiffer);
       if (base === null) noBase.add(n.sourceId);
-      inputs.push({ key: n.sourceId, title: n.title, kind: "existing", summary });
+      inputs.push({ key: n.sourceId, title: n.title, kind: "existing", summary, blockLines: blockLines(results) });
     }
 
     const sourceTitle = new Map(vault.map((v) => [v.id, v.title]));

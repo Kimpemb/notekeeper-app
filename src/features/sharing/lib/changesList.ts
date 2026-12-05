@@ -5,6 +5,7 @@
 // file turns those into plain-wording rows and a summary line. Nothing here writes anything.
 
 import { copyHasOwnEdits, wouldPublishChange, type NoteDiffSummary } from "@/features/sharing/lib/publishDiff";
+import type { BlockDiffResult } from "@/features/notes/lib/threeWayDiff";
 
 export type ChangeKind = "new" | "removed" | "existing";
 
@@ -15,6 +16,8 @@ export interface ChangeInput {
   kind: ChangeKind;
   /** Null for "new" and "removed", which have no block diff. */
   summary: NoteDiffSummary | null;
+  /** M8.2b: one short line per changed block (see blockLines). */
+  blockLines?: string[];
 }
 
 export type ChangeTone = "source" | "copy" | "review" | "neutral";
@@ -31,6 +34,8 @@ export interface ChangeRow {
   /** True when "Publish all" would destroy edits made in the copy. */
   overwritesCopyEdits: boolean;
   needsReview: boolean;
+  /** M8.2b: what changed, as short text lines. */
+  blockLines: string[];
 }
 
 export const NO_BASE_LINE = "No base: every difference needs review.";
@@ -45,14 +50,14 @@ function blockLine(n: number, what: string): string {
 export function buildChangeRow(c: ChangeInput): ChangeRow | null {
   if (c.kind === "new") {
     return {
-      key: c.key, title: c.title, kind: "new", tone: "source", needsReview: false, overwritesCopyEdits: false,
+      key: c.key, title: c.title, kind: "new", tone: "source", needsReview: false, overwritesCopyEdits: false, blockLines: [],
       headline: "New in the source",
       details: ["It is not in the copy yet."],
     };
   }
   if (c.kind === "removed") {
     return {
-      key: c.key, title: c.title, kind: "removed", tone: "neutral", needsReview: false, overwritesCopyEdits: false,
+      key: c.key, title: c.title, kind: "removed", tone: "neutral", needsReview: false, overwritesCopyEdits: false, blockLines: [],
       headline: "Removed from the source",
       details: ["It is still in the copy."],
     };
@@ -96,6 +101,7 @@ export function buildChangeRow(c: ChangeInput): ChangeRow | null {
     key: c.key, title: c.title, kind: "existing", headline, details, tone,
     overwritesCopyEdits: copyHasOwnEdits(s),
     needsReview: s.status === "needs_review",
+    blockLines: c.blockLines ?? [],
   };
 }
 
@@ -136,3 +142,67 @@ export function changesSummaryLine(rows: readonly ChangeRow[]): string {
 export const CHANGES_READ_ONLY_LINE = "This screen only shows differences. Nothing is changed.";
 export const CHANGES_NO_BASE_NOTE =
   "Shares published before this version have no record of the last published copy, so every difference needs review until the next publish.";
+
+// ---------------------------------------------------------------- M8.2b: what changed
+
+const SNIPPET_MAX = 80;
+
+/** The visible text of one block's stored JSON, or "[type]" when it has none (image, rule...). */
+export function blockText(contentJson: string): string {
+  let node: unknown;
+  try {
+    node = JSON.parse(contentJson);
+  } catch {
+    return "(unreadable)";
+  }
+  const parts: string[] = [];
+  const walk = (n: unknown): void => {
+    if (!n || typeof n !== "object") return;
+    const o = n as { text?: unknown; content?: unknown };
+    if (typeof o.text === "string") parts.push(o.text);
+    if (Array.isArray(o.content)) o.content.forEach(walk);
+  };
+  walk(node);
+  const text = parts.join(" ").replace(/\s+/g, " ").trim();
+  if (text === "") {
+    const type = (node as { type?: unknown } | null)?.type;
+    return `[${typeof type === "string" ? type : "block"}]`;
+  }
+  return text.length > SNIPPET_MAX ? `${text.slice(0, SNIPPET_MAX - 1)}\u2026` : text;
+}
+
+const q = (s: string): string => `\u201c${s}\u201d`;
+
+/** Plain lines for the blocks a diff found (source side first). At most `max`, then "and N more". */
+export function blockLines(results: readonly BlockDiffResult[], max = 4): string[] {
+  const out: string[] = [];
+  for (const r of results) {
+    const t = r.theirs ? blockText(r.theirs.content) : null;
+    const m = r.mine ? blockText(r.mine.content) : null;
+    const b = r.base ? blockText(r.base.content) : null;
+    switch (r.classification) {
+      case "pulled_theirs":
+        out.push(`Source: ${q(t ?? "")}${b !== null && b !== t ? ` (was ${q(b)})` : ""}`);
+        break;
+      case "added":
+        out.push(t !== null ? `New in source: ${q(t)}` : `Only in copy: ${q(m ?? "")}`);
+        break;
+      case "kept_mine":
+        out.push(`Edited in copy: ${q(m ?? "")}`);
+        break;
+      case "conflict":
+        out.push(`Both changed. Source: ${q(t ?? "")}. Copy: ${q(m ?? "")}`);
+        break;
+      case "source_deleted":
+        out.push(`Removed in source, still in copy: ${q(m ?? b ?? "")}`);
+        break;
+      case "mine_deleted_theirs_edited":
+        out.push(`Deleted in copy, edited in source: ${q(t ?? "")}`);
+        break;
+      default:
+        break;
+    }
+  }
+  if (out.length <= max) return out;
+  return [...out.slice(0, max), `and ${out.length - max} more`];
+}

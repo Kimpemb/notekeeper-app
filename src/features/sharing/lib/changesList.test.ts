@@ -1,6 +1,8 @@
 // src/features/sharing/lib/changesList.test.ts
 import { describe, expect, it } from "vitest";
 import {
+  blockLines,
+  blockText,
   buildChangeRow,
   buildChangeRows,
   changesSummaryLine,
@@ -113,5 +115,45 @@ describe("changesSummaryLine", () => {
   it("uses singular wording", () => {
     const rows = buildChangeRows([ex("a", { status: "source_only", fromSource: 1 })]);
     expect(changesSummaryLine(rows)).toBe("1 note differs between the source and the copy.");
+  });
+});
+
+describe("blockText and blockLines (M8.2b)", () => {
+  const para = (text: string) => JSON.stringify({ type: "paragraph", content: [{ type: "text", text }] });
+  const snap = (id: string, content: string) => ({ blockId: id, content, hash: id });
+
+  it("reads the visible text and falls back to the block type", () => {
+    expect(blockText(para("Resources"))).toBe("Resources");
+    expect(blockText(JSON.stringify({ type: "horizontalRule" }))).toBe("[horizontalRule]");
+    expect(blockText("not json")).toBe("(unreadable)");
+  });
+  it("cuts long text", () => {
+    const t = blockText(para("x".repeat(200)));
+    expect(t.length).toBe(80);
+    expect(t.endsWith("\u2026")).toBe(true);
+  });
+  it("writes one line per kind of result", () => {
+    const lines = blockLines([
+      { blockId: "a", classification: "pulled_theirs", base: snap("a", para("old")), theirs: snap("a", para("new")) },
+      { blockId: "b", classification: "conflict", theirs: snap("b", para("S")), mine: snap("b", para("C")) },
+      { blockId: "c", classification: "added", theirs: snap("c", para("fresh")) },
+      { blockId: "d", classification: "kept_mine", mine: snap("d", para("mine")) },
+    ]);
+    expect(lines[0]).toBe("Source: \u201cnew\u201d (was \u201cold\u201d)");
+    expect(lines[1]).toContain("Both changed.");
+    expect(lines[2]).toBe("New in source: \u201cfresh\u201d");
+    expect(lines[3]).toBe("Edited in copy: \u201cmine\u201d");
+  });
+  it("caps the list", () => {
+    const rs = Array.from({ length: 6 }, (_, i) => ({
+      blockId: `b${i}`, classification: "kept_mine" as const, mine: snap(`b${i}`, para(`t${i}`)),
+    }));
+    const lines = blockLines(rs, 4);
+    expect(lines).toHaveLength(5);
+    expect(lines[4]).toBe("and 2 more");
+  });
+  it("carries the lines into the row", () => {
+    const r = buildChangeRow({ ...ex("a", { status: "source_only", fromSource: 1 }), blockLines: ["Source: x"] })!;
+    expect(r.blockLines).toEqual(["Source: x"]);
   });
 });
