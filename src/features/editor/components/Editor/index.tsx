@@ -43,6 +43,7 @@ import { BlockRefSuggest } from "./BlockRefSuggest";
 import { useDragReorder } from "@/features/editor/hooks/useDragReorder";
 import { Breadcrumb } from "./Breadcrumb";
 import { NoteActionsMenu } from "./NoteActionsMenu";
+import { ShareButton } from "@/features/sharing/components/ShareButton";
 import { enqueueNoteForIndexing } from "@/features/ai/lib/indexer"
 import { DateChipExtension, DateChipDeletionWatcher } from "./DateChipExtension";
 import { markSubPageInserted } from "@/features/editor/components/Editor/subPageFresh";
@@ -1005,7 +1006,7 @@ if (!contentReady) return null;
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 onClick={() => openGraphForNote(noteId)}
-                className="flex items-center gap-1.5 px-2.5 h-7 rounded-full text-xs font-medium transition-all duration-150 bg-idemora-bg-primary text-idemora-text-muted hover:text-idemora-text-normal hover:bg-idemora-bg-secondary border border-idemora-border"
+                className="flex items-center gap-1.5 px-2.5 h-7 rounded-full text-xs font-medium transition-colors duration-150 text-[color:var(--idemora-text-muted)] hover:text-[color:var(--idemora-text-normal)] hover:bg-black/[0.06] dark:hover:bg-white/[0.07] border border-idemora-border"
               >
                 <svg width="11" height="11" viewBox="0 0 14 14" fill="none">
                   <circle cx="7" cy="7" r="1.5" fill="currentColor"/>
@@ -1017,6 +1018,7 @@ if (!contentReady) return null;
                 </svg>
                 Local Graph
               </button>
+              <ShareButton noteId={noteId} paneId={paneId} />
               {!note.deleted_at && <NoteActionsMenu noteId={noteId} paneId={paneId} />}
             </div>
           )}

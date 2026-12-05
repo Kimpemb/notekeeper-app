@@ -7,10 +7,14 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Bookmark, Ellipsis, FileText, FileType, FileDown, Braces,
-  History, ListTree, Link2, Sparkles,
+  History, ListTree, Link2, Sparkles, Share,
 } from "lucide-react";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useUIStore } from "@/features/ui/store/useUIStore";
+import { useCanShare } from "@/features/sharing/lib/useCanShare";
+import { useShareMarkerStore } from "@/features/sharing/store/useShareMarkerStore";
+import { shareButtonView } from "@/features/sharing/lib/shareButtonText";
+import { requestOpenShare } from "@/features/sharing/lib/shareOpenEvent";
 
 const MENU_W = 232;
 
@@ -35,6 +39,8 @@ export const NoteActionsMenu = memo(({ noteId, paneId }: Props) => {
   const bookmarked = bookmark !== null;
 
   const exportHandlers = useUIStore((s) => s.exportHandlers);
+  const canShare = useCanShare(noteId);
+  const sharePeople = useShareMarkerStore((s) => s.marks.get(noteId));
 
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -101,6 +107,15 @@ export const NoteActionsMenu = memo(({ noteId, paneId }: Props) => {
   };
 
   const entries: Entry[] = [
+    ...(canShare
+      ? ([
+          {
+            kind: "item", id: "share", label: shareButtonView(sharePeople).menuLabel, icon: <Share size={ICON} />,
+            onSelect: run(() => requestOpenShare(noteId, paneId)),
+          },
+          { kind: "divider", id: "d1" },
+        ] as Entry[])
+      : []),
     { kind: "heading", id: "h-export", label: "Export" },
     {
       kind: "item", id: "md", label: "Markdown", icon: <FileText size={ICON} />,
@@ -139,7 +154,7 @@ export const NoteActionsMenu = memo(({ noteId, paneId }: Props) => {
 
   const iconBtn =
     "shrink-0 w-7 h-7 flex items-center justify-center rounded-md transition-colors duration-150 " +
-    "text-idemora-text-muted hover:text-idemora-text-normal hover:bg-idemora-bg-secondary";
+    "text-idemora-text-muted hover:text-idemora-text-normal hover:bg-black/[0.06] dark:hover:bg-white/[0.07]";
 
   return (
     <>
@@ -190,7 +205,7 @@ export const NoteActionsMenu = memo(({ noteId, paneId }: Props) => {
                 key={e.id}
                 role="menuitem"
                 onClick={e.onSelect}
-                className="flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-md text-sm text-left text-idemora-text-normal hover:bg-idemora-bg-secondary transition-colors duration-100"
+                className="flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-md text-sm text-left text-idemora-text-normal hover:bg-black/[0.06] dark:hover:bg-white/[0.07] transition-colors duration-100"
               >
                 <span className="shrink-0 text-idemora-text-muted">{e.icon}</span>
                 <span className="flex-1 truncate">{e.label}</span>
