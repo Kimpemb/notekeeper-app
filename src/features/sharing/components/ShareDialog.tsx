@@ -40,6 +40,7 @@ import {
 } from "@/features/sharing/lib/sharePeople";
 import { ShareTeamsBlock } from "@/features/sharing/components/ShareTeamsBlock";
 import { FirstShareTeams } from "@/features/sharing/components/FirstShareTeams";
+import { ReviewChanges } from "@/features/sharing/components/ReviewChanges";
 import { shareWithPickedTeams } from "@/features/sharing/lib/shareTeamsRunLive";
 import type { TeamPick } from "@/features/sharing/lib/shareTeamsRun";
 
@@ -289,6 +290,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
           {state.kind === "ready" && !working && result === null && info?.kind === "active" && (
             <>
               <p className="text-sm text-idemora-text-muted leading-relaxed">{activeStateLine(info)}</p>
+              <ReviewChanges sourceRootId={noteId} disabled={working || manageBusy} />
               {notice && <p className="text-xs text-idemora-text-muted mt-2">{notice}</p>}
               <p className="text-xs font-medium text-idemora-text-muted mt-4 mb-1.5">People with access</p>
               {info.people.length === 0 ? (
