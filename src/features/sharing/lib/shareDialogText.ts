@@ -119,11 +119,34 @@ export interface SuccessInput {
   unflushedCount: number;
   /** True when some copies were not written (open in an editor, locked or in the trash). */
   incomplete: boolean;
+  /** M9-E: teams the share reaches (just added, or already there). */
+  teamNames?: readonly string[];
+  /** M9-E: a line per team that could not be added (shareTeamsRun.teamFailureLines). */
+  teamFailures?: readonly string[];
+}
+
+/** "A", "A and B", "A, B and C". */
+function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** M9-E: who the share reaches, in words. "" when nobody. */
+function withWhom(people: number, teams: readonly string[]): string {
+  const t = teams.length === 0 ? "" : teams.length === 1 ? `the team ${teams[0]}` : `the teams ${joinNames(teams)}`;
+  if (people > 0 && t) return `${noun(people, "person", "people")} and ${t}`;
+  return people > 0 ? noun(people, "person", "people") : t;
 }
 
 /** Lines for the result screen: the headline first, then each warning that applies, then the AI note. */
 export function successLines(s: SuccessInput): string[] {
-  const lines = [`Shared ${noun(s.notes, "note", "notes")} with ${noun(s.grantsTotal, "person", "people")}.`];
+  const who = withWhom(s.grantsTotal, s.teamNames ?? []);
+  const lines = [
+    who === ""
+      ? `Shared ${noun(s.notes, "note", "notes")}. Nobody has access yet.`
+      : `Shared ${noun(s.notes, "note", "notes")} with ${who}.`,
+  ];
+  for (const f of s.teamFailures ?? []) lines.push(f);
   if (!s.mirrorSynced) lines.push("The share worked. Publish again to finish syncing.");
   if (s.unflushedCount > 0) {
     lines.push("Some recent edits in open notes may not be included yet. Publish again.");

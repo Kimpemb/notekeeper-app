@@ -81,6 +81,29 @@ describe("successLines", () => {
   it("uses singular wording", () => {
     expect(successLines({ ...base, notes: 1, grantsTotal: 1 })[0]).toBe("Shared 1 note with 1 person.");
   });
+  it("names a team instead of saying 0 people (M9-E)", () => {
+    expect(successLines({ ...base, grantsTotal: 0, teamNames: ["Design"] })[0]).toBe("Shared 12 notes with the team Design.");
+    expect(successLines({ ...base, grantsTotal: 0, teamNames: ["Design", "Ops"] })[0]).toBe(
+      "Shared 12 notes with the teams Design and Ops."
+    );
+    expect(successLines({ ...base, grantsTotal: 0, teamNames: ["A", "B", "C"] })[0]).toBe(
+      "Shared 12 notes with the teams A, B and C."
+    );
+  });
+  it("names people and teams together", () => {
+    expect(successLines({ ...base, grantsTotal: 1, teamNames: ["Design"] })[0]).toBe(
+      "Shared 12 notes with 1 person and the team Design."
+    );
+  });
+  it("says nobody has access yet when no person and no team was reached", () => {
+    expect(successLines({ ...base, grantsTotal: 0, teamNames: [] })[0]).toBe("Shared 12 notes. Nobody has access yet.");
+    expect(successLines({ ...base, grantsTotal: 0 })[0]).toBe("Shared 12 notes. Nobody has access yet.");
+  });
+  it("puts a failed team's line right after the headline", () => {
+    const lines = successLines({ ...base, teamNames: ["Ops"], teamFailures: ["Could not share with the team Design. x"] });
+    expect(lines[1]).toBe("Could not share with the team Design. x");
+    expect(lines[lines.length - 1]).toBe(AI_OFFLINE_NOTE);
+  });
   it("adds each warning that applies, in order, before the AI note", () => {
     const lines = successLines({ ...base, mirrorSynced: false, unflushedCount: 1, incomplete: true });
     expect(lines).toHaveLength(5);

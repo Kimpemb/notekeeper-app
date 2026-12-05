@@ -25,6 +25,18 @@ describe("shareButtonState", () => {
   it("is on with a preview and a person", () => {
     expect(shareButtonState({ peopleCount: 1, preview: okPreview, lookupBusy: false })).toEqual({ enabled: true });
   });
+  it("is on with a ticked team and no person (M9-E)", () => {
+    expect(shareButtonState({ peopleCount: 0, teamCount: 1, preview: okPreview, lookupBusy: false })).toEqual({ enabled: true });
+  });
+  it("mentions teams in the hint only when the form offers teams", () => {
+    const off = shareButtonState({ peopleCount: 0, teamCount: 0, teamsOffered: false, preview: okPreview, lookupBusy: false });
+    const on = shareButtonState({ peopleCount: 0, teamCount: 0, teamsOffered: true, preview: okPreview, lookupBusy: false });
+    expect(off).toEqual({ enabled: false, hint: "Add at least one person to share with." });
+    expect(on).toEqual({ enabled: false, hint: "Add at least one person, or tick a team, to share with." });
+  });
+  it("still stays off, without a hint, while the preview is loading, even with a team ticked", () => {
+    expect(shareButtonState({ peopleCount: 0, teamCount: 1, preview: null, lookupBusy: false })).toEqual({ enabled: false, hint: null });
+  });
 });
 
 const published = { incomplete: false } as never;
@@ -42,6 +54,19 @@ describe("runScreen", () => {
     const s = runScreen(o, { isRepublish: false });
     expect(s.kind).toBe("done");
     if (s.kind === "done") expect(s.lines[0]).toBe("Shared 4 notes with 2 people.");
+  });
+  it("words a team-only share, and lists a team that could not be added (M9-E)", () => {
+    const o: PublishShareOutcome = {
+      ok: true,
+      published,
+      share: { notes: 4, grantsAdded: 0, grantsTotal: 0 },
+      mirrorSynced: true,
+      mirrorError: null,
+      unflushed: [],
+    };
+    const s = runScreen(o, { isRepublish: false, teamNames: ["Design"], teamFailures: ["Could not share with the team Ops. x"] });
+    expect(s.kind === "done" && s.lines[0]).toBe("Shared 4 notes with the team Design.");
+    expect(s.kind === "done" && s.lines[1]).toBe("Could not share with the team Ops. x");
   });
   it("adds warnings for unsynced mirror, unflushed edits and skipped copies", () => {
     const o: PublishShareOutcome = {

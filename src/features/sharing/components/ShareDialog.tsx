@@ -39,6 +39,9 @@ import {
   type Person,
 } from "@/features/sharing/lib/sharePeople";
 import { ShareTeamsBlock } from "@/features/sharing/components/ShareTeamsBlock";
+import { FirstShareTeams } from "@/features/sharing/components/FirstShareTeams";
+import { shareWithPickedTeams } from "@/features/sharing/lib/shareTeamsRunLive";
+import type { TeamPick } from "@/features/sharing/lib/shareTeamsRun";
 
 interface Props {
   noteId: string;
@@ -65,6 +68,8 @@ export function ShareDialog({ noteId, onClose }: Props) {
   const [manageBusy, setManageBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState<EndKind | null>(null);
+  const [pickedTeams, setPickedTeams] = useState<TeamPick[]>([]);
+  const [teamsOffered, setTeamsOffered] = useState(false);
 
   // M6-G: sharing needs a handle, so readers can see who shared a note.
   const profile = useProfileStore((s) => s.profile);
@@ -116,7 +121,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
   }, [onClose]);
 
   const state = dialogGate({ signedIn, gate, handle });
-  const button = shareButtonState({ peopleCount: people.length, preview, lookupBusy });
+  const button = shareButtonState({ peopleCount: people.length, teamCount: pickedTeams.length, teamsOffered, preview, lookupBusy });
 
   async function runShare() {
     if (workingRef.current || !button.enabled) return;
@@ -127,7 +132,8 @@ export function ShareDialog({ noteId, onClose }: Props) {
     try {
       const isRepublish = await hasLinkedShare(noteId);
       const outcome = await publishAndShare(noteId, { userIds: people.map((p) => p.userId) });
-      screen = runScreen(outcome, { isRepublish });
+      const teamOpts = outcome.ok ? await shareWithPickedTeams(outcome.published.rootCopyId, pickedTeams) : {};
+      screen = runScreen(outcome, { isRepublish, ...teamOpts });
       if (outcome.ok) void useShareMarkerStore.getState().set(noteId, outcome.share.grantsTotal);
     } catch (err) {
       console.warn("[share] run failed:", err);
@@ -197,6 +203,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
     setAdding(false);
     setInput("");
     setPeople([]);
+    setPickedTeams([]);
     setInfo({ kind: "none" });
   }
 
@@ -210,7 +217,8 @@ export function ShareDialog({ noteId, onClose }: Props) {
     let screen: RunScreen;
     try {
       const outcome = await publishAndShare(noteId, { userIds: [] });
-      screen = runScreen(outcome, { isRepublish: true, addingPeople: false });
+      const teamNames = info?.kind === "active" ? info.teams.map((t) => t.name) : undefined;
+      screen = runScreen(outcome, { isRepublish: true, addingPeople: false, teamNames });
       if (outcome.ok) void useShareMarkerStore.getState().set(noteId, outcome.share.grantsTotal);
     } catch (err) {
       console.warn("[share] publish again failed:", err);
@@ -471,6 +479,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
                 </button>
               </div>
               {fieldError && <p className="text-xs text-red-400 mt-1.5">{fieldError}</p>}
+              <FirstShareTeams value={pickedTeams} onChange={setPickedTeams} onOffered={setTeamsOffered} disabled={working} />
             </>
           )}
         </div>
