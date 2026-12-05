@@ -28,6 +28,43 @@ describe("buildShareList", () => {
     expect(list[0].updatedText).toMatch(/^Updated \d+ \w{3} 2026$/);
   });
 
+  it("shows no team label when nothing says the share came through a team", () => {
+    const list = buildShareList({
+      grants: [{ note_id: "r1", role: "read" }],
+      roots: [{ id: "r1", title: "Plans", owner_id: "u1" }],
+      profiles,
+      newestByRoot: new Map(),
+    });
+    expect(list[0].viaTeams).toEqual([]);
+    expect(list[0].viaText).toBe("");
+  });
+
+  it("adds the team label from the via map, per share", () => {
+    const list = buildShareList({
+      grants: [
+        { note_id: "r1", role: "read" },
+        { note_id: "r2", role: "read" },
+        { note_id: "r3", role: "read" },
+      ],
+      roots: [
+        { id: "r1", title: "A", owner_id: "u1" },
+        { id: "r2", title: "B", owner_id: "u1" },
+        { id: "r3", title: "C", owner_id: "u1" },
+      ],
+      profiles,
+      newestByRoot: new Map(),
+      via: new Map([
+        ["r1", { teamNames: ["Design"], direct: false }],
+        ["r2", { teamNames: ["Design", "Ops"], direct: true }],
+      ]),
+    });
+    const by = new Map(list.map((s) => [s.rootId, s]));
+    expect(by.get("r1")?.viaText).toBe("via Design");
+    expect(by.get("r2")?.viaText).toBe("directly and via Design, Ops");
+    expect(by.get("r2")?.viaTeams).toEqual(["Design", "Ops"]);
+    expect(by.get("r3")?.viaText).toBe("");
+  });
+
   it("drops grants whose root was not returned and de-duplicates", () => {
     const list = buildShareList({
       grants: [

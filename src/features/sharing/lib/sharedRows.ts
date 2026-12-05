@@ -5,7 +5,8 @@
 //
 // Nothing here is ever written to the local notes table (M6 isolation rule).
 
-import { authorLabel, byLine, updatedText } from "@/features/sharing/lib/sharedWithMeText";
+import { authorLabel, byLine, updatedText, viaLabel } from "@/features/sharing/lib/sharedWithMeText";
+import type { RootVia } from "@/features/sharing/lib/sharedVia";
 
 export interface GrantRow {
   note_id: string;
@@ -57,6 +58,10 @@ export interface SharedShare {
   updatedAt: number | null;
   /** "Updated 2 Dec 2026", or "" when unknown. */
   updatedText: string;
+  /** M9-D: names of the teams this share reaches me through, sorted. Empty when direct only. */
+  viaTeams: string[];
+  /** M9-D: "via Design", "directly and via Design", or "" when no team is involved. */
+  viaText: string;
 }
 
 /** Hosted timestamps are ISO strings; returns ms, or null when absent or unreadable. */
@@ -77,6 +82,8 @@ export function buildShareList(input: {
   profiles: readonly ProfileRow[];
   /** Newest updated_at (ms) per root id, from the tree rows. */
   newestByRoot: ReadonlyMap<string, number>;
+  /** M9-D: how each root reached me through teams (sharedVia.buildViaMap). Optional. */
+  via?: ReadonlyMap<string, RootVia>;
 }): SharedShare[] {
   const rootById = new Map(input.roots.map((r) => [r.id, r]));
   const profileById = new Map(input.profiles.map((p) => [p.user_id, p]));
@@ -91,6 +98,7 @@ export function buildShareList(input: {
     const p = profileById.get(root.owner_id);
     const author = { handle: p?.handle ?? null, displayName: p?.display_name ?? null };
     const updatedAt = input.newestByRoot.get(root.id) ?? null;
+    const via = input.via?.get(root.id);
     out.push({
       rootId: root.id,
       title: root.title?.trim() ? root.title : "Untitled",
@@ -102,6 +110,8 @@ export function buildShareList(input: {
       byText: byLine(author),
       updatedAt,
       updatedText: updatedText(updatedAt),
+      viaTeams: via ? [...via.teamNames] : [],
+      viaText: via ? viaLabel(via.teamNames, via.direct) : "",
     });
   }
 

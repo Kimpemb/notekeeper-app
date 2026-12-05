@@ -20,6 +20,8 @@ function share(rootId: string): SharedShare {
     byText: "by @amy",
     updatedAt: 1,
     updatedText: "Updated 1 Jan 1970",
+    viaTeams: [],
+    viaText: "",
   };
 }
 

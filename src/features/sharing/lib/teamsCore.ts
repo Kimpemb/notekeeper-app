@@ -248,11 +248,11 @@ export function detachedLine(teamName: string): string {
 
 export function removeMemberConfirmText(handle: string | null, teamName: string): string {
   const who = handle ? `@${handle}` : "that person";
-  return `Remove ${who} from ${teamName}? They lose access to everything shared through the team at once. Notes they added to the team stay shared with it until you detach them.`;
+  return `Remove ${who} from ${teamName}? They lose access to everything shared through the team at once. Notes they added to the team stay shared with it until you stop sharing them.`;
 }
 
 export function leaveTeamConfirmText(teamName: string): string {
-  return `Leave ${teamName}? You lose access to everything shared through the team at once. Notes you added to it stay shared with its members until you or the team owner detach them.`;
+  return `Leave ${teamName}? You lose access to everything shared through the team at once. Notes you added to it stay shared with its members until you or the team owner stop sharing them.`;
 }
 
 export function deleteTeamConfirmText(teamName: string): string {

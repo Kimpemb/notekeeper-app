@@ -11,6 +11,7 @@ import {
   detachConfirmText,
   memberAddedLine,
   nothingChangedText,
+  leaveTeamConfirmText,
   removeMemberConfirmText,
   teamErrorText,
   teamsAvailableToAttach,
@@ -198,6 +199,11 @@ describe("wording", () => {
     expect(removeMemberConfirmText("amy", "Design")).toMatch(/lose access .* at once/);
     expect(removeMemberConfirmText(null, "Design")).toContain("that person");
     expect(detachConfirmText("Design")).toContain("Design");
+  });
+  it("uses the words on the screen, not the internal word detach", () => {
+    expect(removeMemberConfirmText("amy", "Design").toLowerCase()).not.toContain("detach");
+    expect(leaveTeamConfirmText("Design").toLowerCase()).not.toContain("detach");
+    expect(removeMemberConfirmText("amy", "Design")).toContain("stop sharing");
   });
   it("has a distinct sentence for each delete that matched nothing", () => {
     const texts = (["member_remove", "detach", "delete", "rename"] as const).map(nothingChangedText);

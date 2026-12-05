@@ -2,7 +2,7 @@
 //
 // M9-C: one team on Settings > Sync. Collapsed: name, role, head count. Open: the members (the
 // owner removes, a member leaves), an add-by-handle field for the owner, what the team has
-// attached with a Detach button (F117: a removed member's notes stay attached until detached),
+// attached with a Stop sharing with team button (F117: a removed member's notes stay attached until detached),
 // rename and delete for the owner, Leave for a member. Every destructive step asks inline first.
 // All wording comes from teamsCore.ts; all server calls from teamsLive.ts.
 
@@ -262,7 +262,7 @@ export function TeamCard({ team, onChanged }: Props) {
                   </span>
                   {row.canDetach && (
                     <button onClick={() => startConfirm({ kind: "detach", row })} disabled={busy} className={`shrink-0 ${BTN_GHOST}`}>
-                      Detach
+                      Stop sharing with team
                     </button>
                   )}
                 </li>

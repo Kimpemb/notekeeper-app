@@ -1,7 +1,7 @@
 // src/features/sharing/components/ShareTeamsBlock.tsx
 //
 // M9-C: the "Teams" block of the reopened share dialog. Lists the teams this share is attached
-// to (with Detach when the person may), and lets the owner attach one of their own teams. Built as
+// to (with Stop sharing with team when the person may), and lets the owner attach one of their own teams. Built as
 // its own component so ShareDialog stays small (Q34): the dialog passes the rows it already loaded
 // (info.teams) and a callback to reload them. Attaching gives the team's members read access at
 // once, with no publish (same as adding a person, decision D-E).
@@ -102,7 +102,7 @@ export function ShareTeamsBlock({ rootCopyId, teams, disabled, onChanged, onNoti
                   aria-label={`Stop sharing with ${t.name}`}
                   className="ml-3 shrink-0 text-xs text-idemora-text-muted hover:text-idemora-text-normal disabled:opacity-40"
                 >
-                  Detach
+                  Stop sharing with team
                 </button>
               )}
             </li>

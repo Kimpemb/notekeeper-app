@@ -7,6 +7,7 @@ import {
   sharedLoadErrorText,
   UNKNOWN_SENDER,
   updatedText,
+  viaLabel,
 } from "@/features/sharing/lib/sharedWithMeText";
 
 describe("authorLabel (M6-F)", () => {
@@ -76,5 +77,20 @@ import { SHARED_NOTE_UNREADABLE } from "@/features/sharing/lib/sharedWithMeText"
 describe("document wording (6.4)", () => {
   it("has the unreadable-note sentence", () => {
     expect(SHARED_NOTE_UNREADABLE).toBe("This note can't be shown here.");
+  });
+});
+
+describe("viaLabel", () => {
+  it("names one or several teams", () => {
+    expect(viaLabel(["Design"], false)).toBe("via Design");
+    expect(viaLabel(["Design", "Ops"], false)).toBe("via Design, Ops");
+  });
+  it("says so when the note was also shared directly", () => {
+    expect(viaLabel(["Design"], true)).toBe("directly and via Design");
+  });
+  it("is empty when no team is involved, whatever the direct flag", () => {
+    expect(viaLabel([], false)).toBe("");
+    expect(viaLabel([], true)).toBe("");
+    expect(viaLabel(["  "], true)).toBe("");
   });
 });

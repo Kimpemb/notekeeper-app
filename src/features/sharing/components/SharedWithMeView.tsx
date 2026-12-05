@@ -162,6 +162,7 @@ export function SharedWithMeView() {
               >
                 <span className="text-sm text-idemora-text-normal truncate">{it.title || SHARED_UNTITLED}</span>
                 <span className="text-xs text-idemora-text-muted truncate">{it.byText}</span>
+                {it.viaText && <span className="text-xs text-idemora-text-muted truncate">{it.viaText}</span>}
                 {it.updatedText && <span className="text-xs text-idemora-text-muted">{it.updatedText}</span>}
               </button>
             </li>

@@ -42,6 +42,17 @@ describe("shared loaders are read-only (6.6)", () => {
   });
 });
 
+describe("shared loaders read only the tables the reader may read (M9-D)", () => {
+  it("touches only notes, note_shares, team_shared_roots and teams", () => {
+    const code = codeOf(LOADERS);
+    const tables = Array.from(code.matchAll(/\.from\(\s*"([^"]+)"/g)).map((m) => m[1]);
+    expect(tables.length).toBeGreaterThan(0);
+    for (const t of tables) {
+      expect(["notes", "note_shares", "team_shared_roots", "teams"], `unexpected table ${t}`).toContain(t);
+    }
+  });
+});
+
 describe("the rest of the app does not use the reader machinery (6.6)", () => {
   const FORBIDDEN = [
     "useSharedReaderStore",

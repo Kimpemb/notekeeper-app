@@ -17,6 +17,7 @@ import {
   type SharedListResult,
   type SharedNoteResult,
 } from "@/features/sharing/lib/sharedLoadResult";
+import { buildViaMap, type RootVia, type TeamNameRow, type TeamRootRow } from "@/features/sharing/lib/sharedVia";
 import {
   buildShareList,
   buildShareTree,
@@ -56,6 +57,42 @@ async function loadMyGrants(me: string): Promise<GrantRow[] | LoadFailure> {
 }
 
 /**
+ * M9-D: how each share reached me, for the "via Design" label. Plain selects only, all of them
+ * rows the reader may already read: the roots attached to teams I belong to, those teams' names,
+ * and my own direct grants. Never throws. Any failure means no labels, never a failed list.
+ */
+async function loadVia(me: string, rootIds: string[]): Promise<Map<string, RootVia>> {
+  const none = new Map<string, RootVia>();
+  if (rootIds.length === 0) return none;
+  try {
+    const trRes = await supabase.from("team_shared_roots").select("team_id, root_id").in("root_id", rootIds);
+    if (trRes.error) {
+      console.warn("[shared] team roots failed:", trRes.error.message);
+      return none;
+    }
+    const teamRoots = (trRes.data ?? []) as TeamRootRow[];
+    if (teamRoots.length === 0) return none;
+
+    const teamIds = Array.from(new Set(teamRoots.map((r) => r.team_id)));
+    const [teamsRes, directRes] = await Promise.all([
+      supabase.from("teams").select("id, name").in("id", teamIds),
+      supabase.from("note_shares").select("note_id").eq("user_id", me).in("note_id", rootIds),
+    ]);
+    if (teamsRes.error) {
+      console.warn("[shared] team names failed:", teamsRes.error.message);
+      return none;
+    }
+    const directRootIds = new Set(
+      directRes.error ? [] : ((directRes.data ?? []) as { note_id: string }[]).map((r) => r.note_id)
+    );
+    return buildViaMap({ teamRoots, teams: (teamsRes.data ?? []) as TeamNameRow[], directRootIds });
+  } catch (err) {
+    console.warn("[shared] via failed:", err);
+    return none;
+  }
+}
+
+/**
  * Every share root someone has granted me, newest first.
  * 1. The roots I may read, direct or through a team: one server call (my_share_roots). Before
  *    migration F is on the server it does not exist, so the old direct-grant query is the fallback.
@@ -63,6 +100,8 @@ async function loadMyGrants(me: string): Promise<GrantRow[] | LoadFailure> {
  * 3. get_profiles for the owners. A failure here is tolerated: authors show as "Unknown sender".
  * 4. The newest updated_at of each share's tree (M6-E), one small query per root so the 1,000-row
  *    page limit can never hide the newest note.
+ * 5. M9-D: how each share reached me (directly, through which teams). A failure here is tolerated:
+ *    the rows just show no team label.
  */
 export async function loadSharedWithMe(): Promise<SharedListResult> {
   try {
@@ -81,6 +120,8 @@ export async function loadSharedWithMe(): Promise<SharedListResult> {
       .is("deleted_at", null);
     if (rootRes.error) return loadFailure(rootRes.error);
     const roots = (rootRes.data ?? []) as RootRow[];
+
+    const viaPromise = loadVia(me, roots.map((r) => r.id));
 
     let profiles: ProfileRow[] = [];
     const ownerIds = Array.from(new Set(roots.map((r) => r.owner_id)));
@@ -106,7 +147,8 @@ export async function loadSharedWithMe(): Promise<SharedListResult> {
       })
     );
 
-    return { ok: true, items: buildShareList({ grants, roots, profiles, newestByRoot }) };
+    const via = await viaPromise;
+    return { ok: true, items: buildShareList({ grants, roots, profiles, newestByRoot, via }) };
   } catch (err) {
     console.warn("[shared] list failed:", err);
     return loadFailure(err);

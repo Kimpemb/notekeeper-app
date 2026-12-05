@@ -58,6 +58,17 @@ export function updatedText(ms: number | null | undefined): string {
   return `Updated ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 
+/**
+ * M9-D: how a share reached me through teams, for the list row. "via Design", "via Design, Ops",
+ * or "directly and via Design" when I was also given the note directly. "" when no team is involved.
+ */
+export function viaLabel(teamNames: readonly string[], alsoDirect: boolean): string {
+  const names = teamNames.map((n) => n.trim()).filter((n) => n.length > 0);
+  if (names.length === 0) return "";
+  const list = names.join(", ");
+  return alsoDirect ? `directly and via ${list}` : `via ${list}`;
+}
+
 /** M6 slice 6.3: shell wording. */
 export const SHARED_SIGNED_OUT = "Sign in under Settings, then Sync, to see notes shared with you.";
 export const SHARED_REFRESH = "Refresh";
