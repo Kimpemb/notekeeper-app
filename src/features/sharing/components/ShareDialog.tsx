@@ -31,6 +31,7 @@ import {
 import { endShare } from "@/features/sharing/lib/shareEndLive";
 import { useShareMarkerStore } from "@/features/sharing/store/useShareMarkerStore";
 import type { PreviewSummary } from "@/features/sharing/lib/sharePreview";
+import { PreviewExtrasView } from "@/features/sharing/components/PreviewExtrasView";
 import {
   checkAfterLookup,
   checkBeforeLookup,
@@ -441,6 +442,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
                   {preview.lines.map((line) => (
                     <p key={line} className="text-xs text-idemora-text-muted leading-relaxed">{line}</p>
                   ))}
+                  <PreviewExtrasView extras={preview.extras} />
                 </div>
               )}
               <p className="text-xs font-medium text-idemora-text-muted mt-4 mb-1.5">People</p>
