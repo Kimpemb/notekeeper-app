@@ -30,7 +30,10 @@ describe("buildChangeRow", () => {
     expect(n.headline).toBe("New in the source");
     const r = buildChangeRow({ key: "r", title: "R", kind: "removed", summary: null })!;
     expect(r.headline).toBe("Removed from the source");
-    expect(r.details).toEqual(["It is still in the copy."]);
+    expect(r.details).toEqual([
+      "Publish all changes would remove it from the copy.",
+      "Publish selected leaves it in the copy.",
+    ]);
   });
   it("source only", () => {
     const r = buildChangeRow(ex("a", { status: "source_only", fromSource: 2 }))!;
@@ -69,6 +72,16 @@ describe("buildChangeRow", () => {
   it("adds the no-base line when there is no base", () => {
     const r = buildChangeRow(ex("a", { status: "needs_review", hasBase: false, conflicts: 1, reviewBlockIds: ["x"] }))!;
     expect(r.details).toContain(NO_BASE_LINE);
+  });
+});
+
+describe("selectable (M8.3)", () => {
+  it("new notes and notes with source changes can be published; copy-only and removed cannot", () => {
+    expect(buildChangeRow({ key: "n", title: "n", kind: "new", summary: null })!.selectable).toBe(true);
+    expect(buildChangeRow({ key: "r", title: "r", kind: "removed", summary: null })!.selectable).toBe(false);
+    expect(buildChangeRow(ex("a", { status: "source_only", fromSource: 1 }))!.selectable).toBe(true);
+    expect(buildChangeRow(ex("b", { status: "copy_only", copyOnly: 1 }))!.selectable).toBe(false);
+    expect(buildChangeRow(ex("c", { status: "needs_review", conflicts: 1, reviewBlockIds: ["x"] }))!.selectable).toBe(true);
   });
 });
 

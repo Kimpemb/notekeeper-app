@@ -36,6 +36,8 @@ export interface ChangeRow {
   needsReview: boolean;
   /** M8.2b: what changed, as short text lines. */
   blockLines: string[];
+  /** M8.3: true when "Publish selected" can write something for this note. */
+  selectable: boolean;
 }
 
 export const NO_BASE_LINE = "No base: every difference needs review.";
@@ -50,16 +52,16 @@ function blockLine(n: number, what: string): string {
 export function buildChangeRow(c: ChangeInput): ChangeRow | null {
   if (c.kind === "new") {
     return {
-      key: c.key, title: c.title, kind: "new", tone: "source", needsReview: false, overwritesCopyEdits: false, blockLines: [],
+      key: c.key, title: c.title, kind: "new", tone: "source", needsReview: false, overwritesCopyEdits: false, blockLines: [], selectable: true,
       headline: "New in the source",
       details: ["It is not in the copy yet."],
     };
   }
   if (c.kind === "removed") {
     return {
-      key: c.key, title: c.title, kind: "removed", tone: "neutral", needsReview: false, overwritesCopyEdits: false, blockLines: [],
+      key: c.key, title: c.title, kind: "removed", tone: "neutral", needsReview: false, overwritesCopyEdits: false, blockLines: [], selectable: false,
       headline: "Removed from the source",
-      details: ["It is still in the copy."],
+      details: ["Publish all changes would remove it from the copy.", "Publish selected leaves it in the copy."],
     };
   }
   const s = c.summary;
@@ -102,6 +104,7 @@ export function buildChangeRow(c: ChangeInput): ChangeRow | null {
     overwritesCopyEdits: copyHasOwnEdits(s),
     needsReview: s.status === "needs_review",
     blockLines: c.blockLines ?? [],
+    selectable: wouldPublishChange(s),
   };
 }
 
