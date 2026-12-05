@@ -584,6 +584,13 @@ if (ctrl && e.shiftKey && e.key.toLowerCase() === "c") {
   if (calendarOpen) { calendarViewRef.current?.animatedClose(); } else { openCalendar(); }
 }
     if (ctrl && e.key === ",") { e.preventDefault(); openSettings(); }
+    // Ctrl+Shift+M: toggle "Shared with me" (UI-B), same effect as its rail button.
+    if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase() === "m") {
+      e.preventDefault();
+      const ui = useUIStore.getState();
+      if (ui.sharedOpen) ui.closeShared();
+      else ui.openShared();
+    }
   }, [dbReady, togglePalette, toggleSidebarPanel, toggleFileTree, openBacklinks, closeBacklinks, openOutline, closeOutline,
     openShortcuts, openSettings, closeActiveTab, cycleTab, graphOpen, openGraph, calendarOpen, openCalendar, activePaneId, loadNotes, backlinkActive, outlineActive,  reopenClosedTab, openTab, openTabInPane2]);
     

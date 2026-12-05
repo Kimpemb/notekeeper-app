@@ -17,6 +17,9 @@ const FILES = [
   "src/features/sharing/store/useSharedReaderStore.ts",
   "src/features/sharing/components/SharedTree.tsx",
   "src/features/sharing/components/SharedDocument.tsx",
+  "src/features/sharing/components/SharedShareList.tsx",
+  "src/features/sharing/components/SharedBreadcrumb.tsx",
+  "src/features/sharing/lib/sharedColumn.ts",
 ];
 
 const FORBIDDEN = [

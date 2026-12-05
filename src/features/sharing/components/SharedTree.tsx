@@ -2,6 +2,8 @@
 //
 // M6 slice 6.4: the tree of the open share (titles only, expandable, sidebar-style indentation).
 // Pure display: clicking a row asks the parent to open that note.
+// UI-B: with hideRoot the root row is not drawn (the share's card above it is the root) and its
+// children start at the top level. Hover follows the app pattern (see the handoff, section 1).
 
 import { useState } from "react";
 import type { TreeNode } from "@/features/sharing/lib/sharedRows";
@@ -12,9 +14,11 @@ interface Props {
   tree: TreeNode;
   selectedId: string | null;
   onSelect: (noteId: string) => void;
+  /** Draw the root's children at the top level instead of the root row itself. */
+  hideRoot?: boolean;
 }
 
-export function SharedTree({ tree, selectedId, onSelect }: Props) {
+export function SharedTree({ tree, selectedId, onSelect, hideRoot = false }: Props) {
   const [expanded, setExpanded] = useState<Set<string>>(() => initialExpanded(tree));
 
   function toggle(id: string) {
@@ -35,9 +39,9 @@ export function SharedTree({ tree, selectedId, onSelect }: Props) {
         <div
           className={[
             "flex items-center gap-1 pr-2 py-1 cursor-pointer transition-colors",
-            active ? "bg-idemora-bg-secondary" : "hover:bg-idemora-bg-secondary/60",
+            active ? "bg-blue-500/10" : "hover:bg-black/[0.06] dark:hover:bg-white/[0.07]",
           ].join(" ")}
-          style={{ paddingLeft: 8 + depth * 14 }}
+          style={{ paddingLeft: (hideRoot ? 22 : 8) + depth * 14 }}
           onClick={() => onSelect(node.id)}
         >
           <button
@@ -68,5 +72,9 @@ export function SharedTree({ tree, selectedId, onSelect }: Props) {
     );
   }
 
+  if (hideRoot) {
+    if (tree.children.length === 0) return null;
+    return <ul className="pb-1">{tree.children.map((c) => row(c, 0))}</ul>;
+  }
   return <ul className="py-1">{row(tree, 0)}</ul>;
 }

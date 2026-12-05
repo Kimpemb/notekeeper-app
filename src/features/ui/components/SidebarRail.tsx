@@ -147,7 +147,7 @@ export function SidebarRail() {
       </RailButton>
 
       {/* Shared with me (M6): a note with a small person */}
-      <RailButton label="Shared with me" active={sharedOpen} accent onClick={() => sharedOpen ? closeShared() : openShared()}>
+      <RailButton label="Shared with me (Ctrl+Shift+M)" active={sharedOpen} accent onClick={() => sharedOpen ? closeShared() : openShared()}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
           <path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/>
           <path d="M13 3l5 5v2"/>

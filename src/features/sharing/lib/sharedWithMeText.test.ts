@@ -29,7 +29,9 @@ describe("lines", () => {
   it("builds the list and header lines", () => {
     expect(byLine({ handle: "amy", displayName: null })).toBe("by @amy");
     expect(byLine(null)).toBe("by Unknown sender");
-    expect(sharedByLine({ handle: "amy", displayName: null })).toBe("Shared by @amy \u00b7 read-only");
+    expect(sharedByLine({ handle: "amy", displayName: null })).toBe("Shared by @amy");
+    expect(sharedByLine({ handle: "amy", displayName: null }, "via Design")).toBe("Shared by @amy \u00b7 via Design");
+    expect(sharedByLine({ handle: "amy", displayName: null }, "  ")).toBe("Shared by @amy");
   });
 });
 

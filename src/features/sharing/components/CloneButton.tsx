@@ -86,7 +86,7 @@ export function CloneButton({ noteId, title }: Props) {
       <button
         onClick={() => void start()}
         disabled={busy}
-        className="px-2.5 py-1 text-sm rounded-md border border-idemora-border text-idemora-text-normal hover:bg-idemora-bg-secondary disabled:opacity-50 transition-colors"
+        className="px-2.5 py-1 text-sm rounded-md border border-idemora-border text-idemora-text-normal hover:bg-black/[0.06] dark:hover:bg-white/[0.07] disabled:opacity-50 transition-colors"
       >
         {CLONE_BUTTON}
       </button>
@@ -132,7 +132,7 @@ function body(phase: Phase, title: string) {
 
 function actions(phase: Phase, confirm: (p: ClonePrepared) => Promise<void>, close: () => void) {
   const btn =
-    "px-3 py-1 text-sm rounded-md border border-idemora-border text-idemora-text-normal hover:bg-idemora-bg-secondary transition-colors";
+    "px-3 py-1 text-sm rounded-md border border-idemora-border text-idemora-text-normal hover:bg-black/[0.06] dark:hover:bg-white/[0.07] transition-colors";
   if (phase.kind === "ready") {
     return (
       <>

@@ -274,6 +274,7 @@ const SHORTCUTS = [
   { label: "Summarize note",          keys: ["Ctrl", "Shift", "U"] },
   { label: "Explain note",            keys: ["Ctrl", "Shift", "E"] },
   { label: "Toggle AI chat",          keys: ["Ctrl", "Shift", "A"] },
+  { label: "Toggle Shared with me",   keys: ["Ctrl", "Shift", "M"] },
   { label: "Keyboard shortcuts",      keys: ["Ctrl", "Shift", "?"] },
   { label: "Voice typing",            keys: ["Win+H", "Fn twice"] },
 ];
@@ -411,6 +412,15 @@ const replacePane2Tab = useUIStore((s) => s.replacePane2Tab);
     {
       kind: "action", id: "toggle-tips", label: "Toggle Tips Panel", hint: "Ctrl+Shift+I",
       action: () => { toggleTips(); closePalette(); },
+    },
+    {
+      kind: "action", id: "toggle-shared", label: "Toggle Shared with me", hint: "Ctrl+Shift+M",
+      action: () => {
+        const { sharedOpen, openShared, closeShared } = useUIStore.getState();
+        if (sharedOpen) closeShared();
+        else openShared();
+        closePalette();
+      },
     },
     {
       kind: "action", id: "toggle-similar", label: "Toggle Similar Notes", hint: "Ctrl+Shift+S",

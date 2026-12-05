@@ -67,6 +67,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     { ctrl: true, shift: true, key: "s",  keys: ["Ctrl", "Shift", "S"], label: "Toggle similar notes" },
     { ctrl: true, shift: true, key: "g",  keys: ["Ctrl", "Shift", "G"], label: "Toggle graph view" },
     { ctrl: true, shift: true, key: "a",  keys: ["Ctrl", "Shift", "A"], label: "Toggle AI chat panel" },
+    { ctrl: true, shift: true, key: "m",  keys: ["Ctrl", "Shift", "M"], label: "Toggle Shared with me" },
   ],
 },
   {

@@ -44,9 +44,13 @@ export function byLine(a: AuthorInfo | null | undefined): string {
   return `by ${authorLabel(a)}`;
 }
 
-/** Document header line: "Shared by @amy · read-only". */
-export function sharedByLine(a: AuthorInfo | null | undefined): string {
-  return `Shared by ${authorLabel(a)} \u00b7 read-only`;
+/**
+ * Document header line: "Shared by @amy", or "Shared by @amy · via Design" when a team is
+ * involved (UI-B, F124). "Read-only" is said once, in the banner across the top of the view.
+ */
+export function sharedByLine(a: AuthorInfo | null | undefined, viaText = ""): string {
+  const via = viaText.trim();
+  return via ? `Shared by ${authorLabel(a)} \u00b7 ${via}` : `Shared by ${authorLabel(a)}`;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
