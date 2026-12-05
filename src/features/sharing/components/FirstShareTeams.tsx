@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { loadTeams } from "@/features/sharing/lib/teamsLive";
 import type { TeamView } from "@/features/sharing/lib/teamsCore";
 import { togglePick, type TeamPick } from "@/features/sharing/lib/shareTeamsRun";
+import { ROW_HOVER, SECTION_LABEL } from "@/features/sharing/lib/shareStyles";
 
 interface ListProps {
   teams: readonly Pick<TeamView, "id" | "name" | "countText">[];
@@ -23,13 +24,14 @@ export function TeamPickList({ teams, picked, disabled, onToggle }: ListProps) {
   if (teams.length === 0) return null;
   return (
     <div className="mt-4">
-      <p className="text-xs font-medium text-idemora-text-muted mb-1.5">Teams</p>
-      <ul className="space-y-1">
+      <p className={`${SECTION_LABEL} mb-1.5`}>Teams</p>
+      <ul className="-mx-2 space-y-0.5">
         {teams.map((t) => (
           <li key={t.id}>
-            <label className="flex items-center gap-2 text-sm text-idemora-text-normal cursor-pointer">
+            <label className={`flex items-center gap-2 rounded-md px-2 py-1 text-sm text-idemora-text-normal cursor-pointer ${ROW_HOVER}`}>
               <input
                 type="checkbox"
+                className="accent-blue-500"
                 checked={picked.some((p) => p.id === t.id)}
                 disabled={disabled}
                 onChange={() => onToggle({ id: t.id, name: t.name })}

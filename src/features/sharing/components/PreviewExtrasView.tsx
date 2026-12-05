@@ -9,6 +9,7 @@ import {
   SKIP_REASON_LABEL,
   type PreviewExtras,
 } from "@/features/sharing/lib/previewExtras";
+import { WARNING_BOX } from "@/features/sharing/lib/shareStyles";
 
 export function PreviewExtrasView({ extras }: { extras?: PreviewExtras }) {
   if (!extras) return null;
@@ -16,12 +17,12 @@ export function PreviewExtrasView({ extras }: { extras?: PreviewExtras }) {
   const lines = extraLines(extras);
   return (
     <div className="mt-2 space-y-1">
-      {warning && <p className="text-xs text-amber-400 leading-relaxed">{warning}</p>}
+      {warning && <p role="alert" className={`${WARNING_BOX} mb-1`}>{warning}</p>}
       {lines.map((line) => (
         <p key={line} className="text-xs text-idemora-text-muted leading-relaxed">{line}</p>
       ))}
       <details className="text-xs text-idemora-text-muted">
-        <summary className="cursor-pointer select-none">See the notes</summary>
+        <summary className="cursor-pointer select-none hover:text-[color:var(--idemora-text-normal)]">See the notes</summary>
         <div className="mt-1.5 max-h-40 overflow-y-auto space-y-0.5">
           {extras.copied.map((t, i) => (
             <p key={`c${i}`} className="truncate">Copied: {t}</p>
