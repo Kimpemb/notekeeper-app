@@ -900,4 +900,36 @@ export const ALL_MIGRATIONS: string[] = [
     copy_block_id    TEXT NOT NULL,
     PRIMARY KEY (copy_note_id, source_block_id)
   )`,
+
+  // Note sharing (M8.1): the revision each copy note had when it was last published, so the
+  // copy's own block snapshot at that revision can serve as the base of a three-way diff.
+  // NULL means unknown (a share published before this column, or on another device); the diff
+  // then has no base and every difference needs review. Local only, never sent to the server.
+  `ALTER TABLE publish_links ADD COLUMN last_published_copy_revision INTEGER`,
+
+  // The snapshot prune trigger again, now also keeping the snapshot at that pinned revision.
+  // Same shape as the replacement above: keep the last 20 revisions, the synced revision, and
+  // the published revision of a copy note.
+  `DROP TRIGGER IF EXISTS block_snapshots_prune`,
+
+  `CREATE TRIGGER block_snapshots_prune
+    AFTER INSERT ON block_revision_snapshots
+    BEGIN
+      DELETE FROM block_revision_snapshots
+      WHERE note_id = NEW.note_id
+        AND revision NOT IN (
+          SELECT DISTINCT revision FROM block_revision_snapshots
+          WHERE note_id = NEW.note_id
+          ORDER BY revision DESC
+          LIMIT 20
+        )
+        AND revision IS NOT (
+          SELECT synced_local_revision FROM note_sync_state
+          WHERE note_id = NEW.note_id
+        )
+        AND revision IS NOT (
+          SELECT last_published_copy_revision FROM publish_links
+          WHERE copy_note_id = NEW.note_id
+        );
+    END`,
 ];

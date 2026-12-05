@@ -19,7 +19,7 @@ import {
   type MirrorSide,
   type ShareRow,
 } from "@/features/sharing/lib/mirrorDiff";
-import { valuesPlaceholders } from "@/features/sharing/lib/publishMirror";
+import { pullLinksUpsertSql, valuesPlaceholders } from "@/features/sharing/lib/publishMirror";
 import { useCopyIdStore } from "@/features/sharing/store/useCopyIdStore";
 
 const PAGE = 1000;
@@ -218,12 +218,7 @@ export async function pullPublishMirror(): Promise<MirrorPullSummary> {
     for (const l of part) {
       params.push(l.copy_note_id, l.root_copy_id, l.owner_id, l.source_note_id, l.last_published_source_revision);
     }
-    await db.execute(
-      `INSERT OR REPLACE INTO publish_links
-         (copy_note_id, root_copy_id, owner_id, source_note_id, last_published_source_revision)
-       VALUES ${valuesPlaceholders(part.length, 5)}`,
-      params
-    );
+    await db.execute(pullLinksUpsertSql(part.length), params);
   }
 
   const blocks = await fetchPaged<BlockRowT>(

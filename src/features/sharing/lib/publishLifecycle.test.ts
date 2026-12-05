@@ -22,10 +22,12 @@ try {
 
 function makeDb(): MirrorDb & { raw: any } {
   const raw = new DatabaseSync!(":memory:");
-  raw.exec(`CREATE TABLE notes (id TEXT PRIMARY KEY, parent_id TEXT, deleted_at INTEGER)`);
+  raw.exec(
+    `CREATE TABLE notes (id TEXT PRIMARY KEY, parent_id TEXT, deleted_at INTEGER, content TEXT, revision INTEGER NOT NULL DEFAULT 0)`
+  );
   raw.exec(`CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT)`);
   for (const sql of ALL_MIGRATIONS) {
-    if (/publish_(shares|links|block_map)/.test(sql)) raw.exec(sql);
+    if (/publish_(shares|links|block_map)/.test(sql) && !/TRIGGER/.test(sql)) raw.exec(sql);
   }
   const toQ = (sql: string) => sql.replace(/\$(\d+)/g, "?$1");
   return {
@@ -73,7 +75,7 @@ describe.skipIf(DatabaseSync === null)("publish lifecycle (real SQL)", () => {
   const fakePlan = {
     ok: true,
     rootCopyId: "rc1",
-    notes: [{ copyId: "c1", sourceId: "s1" }],
+    notes: [{ copyId: "c1", sourceId: "s1", content: "{}" }],
     blockRows: [{ copyNoteId: "c1", sourceBlockId: "sb-s1", copyBlockId: "cb-c1" }],
   } as never;
 
@@ -102,7 +104,7 @@ describe.skipIf(DatabaseSync === null)("publish lifecycle (real SQL)", () => {
   it("Q24: recordPublish keeps the link and block rows of a trashed copy", async () => {
     const db = makeDb();
     seedShare(db, "rc1", "linked", [["c1", "s1"], ["c2", "s2"]]);
-    db.raw.exec(`INSERT INTO notes VALUES ('c2', NULL, 5)`);
+    db.raw.exec(`INSERT INTO notes (id, parent_id, deleted_at) VALUES ('c2', NULL, 5)`);
     await recordPublish({ plan: fakePlan, ownerId: "u", sourceRootId: "s", now: 2 }, db);
     expect(db.raw.prepare("SELECT copy_note_id FROM publish_links ORDER BY 1").all()).toEqual([
       { copy_note_id: "c1" },
@@ -121,7 +123,7 @@ describe.skipIf(DatabaseSync === null)("publish lifecycle (real SQL)", () => {
   it("Q24: a restored copy (deleted_at cleared) keeps its link, so it stays a copy", async () => {
     const db = makeDb();
     seedShare(db, "rc1", "linked", [["c1", "s1"], ["c2", "s2"]]);
-    db.raw.exec(`INSERT INTO notes VALUES ('c2', NULL, 5)`);
+    db.raw.exec(`INSERT INTO notes (id, parent_id, deleted_at) VALUES ('c2', NULL, 5)`);
     await recordPublish({ plan: fakePlan, ownerId: "u", sourceRootId: "s", now: 2 }, db);
     db.raw.exec(`UPDATE notes SET deleted_at = NULL WHERE id = 'c2'`);
     const ids = db.raw.prepare("SELECT copy_note_id FROM publish_links").all().map((r: any) => r.copy_note_id);
@@ -131,7 +133,7 @@ describe.skipIf(DatabaseSync === null)("publish lifecycle (real SQL)", () => {
   it("loadPublishState does not reuse a trashed copy for its source", async () => {
     const db = makeDb();
     seedShare(db, "rc1", "linked", [["c1", "s1"], ["c2", "s2"]]);
-    db.raw.exec(`INSERT INTO notes VALUES ('c2', NULL, 5), ('c1', NULL, NULL)`);
+    db.raw.exec(`INSERT INTO notes (id, parent_id, deleted_at) VALUES ('c2', NULL, 5), ('c1', NULL, NULL)`);
     const s = await loadPublishState(db);
     expect([...s.links.keys()]).toEqual(["s1"]);
     expect([...s.blocks.keys()]).toEqual(["sb-s1"]);

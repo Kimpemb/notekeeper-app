@@ -11,6 +11,8 @@ vi.mock("@/features/notes/db/queries", () => ({ getSetting: vi.fn(), setSetting:
 
 import { ALL_MIGRATIONS } from "@/features/notes/db/schema";
 import {
+  PIN_COPY_REVISION_SQL,
+  pullLinksUpsertSql,
   findContainerId,
   loadPublishState,
   recordPublish,
@@ -32,10 +34,12 @@ try {
 
 function makeDb(): MirrorDb & { raw: any } {
   const raw = new DatabaseSync!(":memory:");
-  raw.exec(`CREATE TABLE notes (id TEXT PRIMARY KEY, parent_id TEXT, deleted_at INTEGER)`);
+  raw.exec(
+    `CREATE TABLE notes (id TEXT PRIMARY KEY, parent_id TEXT, deleted_at INTEGER, content TEXT, revision INTEGER NOT NULL DEFAULT 0)`
+  );
   raw.exec(`CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT)`);
   for (const sql of ALL_MIGRATIONS) {
-    if (/publish_(shares|links|block_map)/.test(sql)) raw.exec(sql);
+    if (/publish_(shares|links|block_map)/.test(sql) && !/TRIGGER/.test(sql)) raw.exec(sql);
   }
   const toQ = (sql: string) => sql.replace(/\$(\d+)/g, "?$1");
   return {
@@ -228,5 +232,129 @@ describe.skipIf(DatabaseSync === null)("findContainerId", () => {
 
   it("uses the documented settings key", () => {
     expect(PUBLISHED_CONTAINER_KEY).toBe("published_container_id");
+  });
+});
+
+
+describe.skipIf(DatabaseSync === null)("M8.1 copy revision pin", () => {
+  beforeEach(() => {
+    ord = 0;
+    vi.mocked(getSetting).mockReset();
+  });
+
+  const pinned = (db: MirrorDb & { raw: any }) =>
+    new Map<string, number | null>(
+      (db.raw.prepare("SELECT copy_note_id, last_published_copy_revision AS r FROM publish_links").all() as any[]).map(
+        (r) => [r.copy_note_id, r.r]
+      )
+    );
+
+  it("pins the copy's revision when its content is exactly the planned content", async () => {
+    const db = makeDb();
+    const p = plan([note("r", null), note("c", "r")]);
+    for (const n of p.notes) {
+      db.raw.prepare("INSERT INTO notes (id, parent_id, content, revision) VALUES (?, ?, ?, ?)").run(n.copyId, null, n.content, 3);
+    }
+    await recordPublish({ plan: p, ownerId: "u1", sourceRootId: "r", now: 1 }, db);
+    for (const v of pinned(db).values()) expect(v).toBe(3);
+  });
+
+  it("leaves the pin empty for a copy that holds other content (skipped or edited)", async () => {
+    const db = makeDb();
+    const p = plan([note("r", null), note("c", "r")]);
+    const [first, second] = p.notes;
+    db.raw.prepare("INSERT INTO notes (id, content, revision) VALUES (?, ?, 5)").run(first.copyId, first.content);
+    db.raw.prepare("INSERT INTO notes (id, content, revision) VALUES (?, ?, 9)").run(second.copyId, "{\"edited\":true}");
+    await recordPublish({ plan: p, ownerId: "u1", sourceRootId: "r", now: 1 }, db);
+    const m = pinned(db);
+    expect(m.get(first.copyId)).toBe(5);
+    expect(m.get(second.copyId)).toBeNull();
+  });
+
+  it("keeps an earlier pin when a later publish could not write the copy", async () => {
+    const db = makeDb();
+    const p = plan([note("r", null)]);
+    const n = p.notes[0];
+    db.raw.prepare("INSERT INTO notes (id, content, revision) VALUES (?, ?, 2)").run(n.copyId, n.content);
+    await recordPublish({ plan: p, ownerId: "u1", sourceRootId: "r", now: 1 }, db);
+    db.raw.prepare("UPDATE notes SET content = ?, revision = 4 WHERE id = ?").run("{\"copy edited\":1}", n.copyId);
+    await recordPublish({ plan: p, ownerId: "u1", sourceRootId: "r", now: 2 }, db);
+    expect(pinned(db).get(n.copyId)).toBe(2);
+  });
+
+  it("does not pin a trashed copy", async () => {
+    const db = makeDb();
+    const p = plan([note("r", null)]);
+    const n = p.notes[0];
+    db.raw.prepare("INSERT INTO notes (id, content, revision, deleted_at) VALUES (?, ?, 1, 99)").run(n.copyId, n.content);
+    await recordPublish({ plan: p, ownerId: "u1", sourceRootId: "r", now: 1 }, db);
+    expect(pinned(db).get(n.copyId)).toBeNull();
+  });
+
+  it("PIN_COPY_REVISION_SQL changes nothing for an unknown note", async () => {
+    const db = makeDb();
+    await db.execute(PIN_COPY_REVISION_SQL, ["nope", "x"]);
+    expect(db.raw.prepare("SELECT count(*) AS c FROM publish_links").get().c).toBe(0);
+  });
+
+  it("the new-device download upsert keeps the pin and updates the other columns", async () => {
+    const db = makeDb();
+    db.raw
+      .prepare(
+        "INSERT INTO publish_links (copy_note_id, root_copy_id, owner_id, source_note_id, last_published_source_revision, last_published_copy_revision) VALUES ('c1','root','u1','s1',1,7)"
+      )
+      .run();
+    await db.execute(pullLinksUpsertSql(2), ["c1", "root", "u1", "s1", 4, "c2", "root", "u1", "s2", 6]);
+    const rows = db.raw.prepare("SELECT * FROM publish_links ORDER BY copy_note_id").all() as any[];
+    expect(rows).toHaveLength(2);
+    expect(rows[0].last_published_source_revision).toBe(4);
+    expect(rows[0].last_published_copy_revision).toBe(7);
+    expect(rows[1].last_published_copy_revision).toBeNull();
+  });
+});
+
+describe.skipIf(DatabaseSync === null)("M8.1 snapshot prune trigger", () => {
+  function snapDb() {
+    const raw = new DatabaseSync!(":memory:");
+    raw.exec(`CREATE TABLE notes (id TEXT PRIMARY KEY)`);
+    for (const sql of ALL_MIGRATIONS) {
+      if (!/block_revision_snapshots|note_sync_state|publish_links|block_snapshots_prune/.test(sql)) continue;
+      if (/CREATE TABLE IF NOT EXISTS publish_(shares|block_map)/.test(sql)) continue;
+      try {
+        raw.exec(sql);
+      } catch (err) {
+        const msg = String(err);
+        if (msg.includes("duplicate column name") || msg.includes("already exists")) continue;
+        throw err;
+      }
+    }
+    return raw;
+  }
+  const addRevisions = (raw: any, from: number, to: number) => {
+    for (let r = from; r <= to; r++) {
+      raw.prepare("INSERT INTO block_revision_snapshots (note_id, revision, block_id, content, created_at) VALUES ('c', ?, 'b', 'x', 1)").run(r);
+    }
+  };
+  const revisions = (raw: any): number[] =>
+    (raw.prepare("SELECT DISTINCT revision AS r FROM block_revision_snapshots WHERE note_id = 'c' ORDER BY r").all() as any[]).map((x) => x.r);
+
+  it("without a pin only the last 20 revisions are kept", () => {
+    const raw = snapDb();
+    raw.exec(`INSERT INTO notes VALUES ('c')`);
+    addRevisions(raw, 1, 25);
+    expect(revisions(raw)).toEqual(Array.from({ length: 20 }, (_, i) => i + 6));
+  });
+
+  it("the pinned revision of a copy note survives pruning", () => {
+    const raw = snapDb();
+    raw.exec(`INSERT INTO notes VALUES ('c')`);
+    raw.exec(
+      `INSERT INTO publish_links (copy_note_id, root_copy_id, owner_id, source_note_id, last_published_copy_revision) VALUES ('c','root','u','s',2)`
+    );
+    addRevisions(raw, 1, 25);
+    const kept = revisions(raw);
+    expect(kept).toContain(2);
+    expect(kept).not.toContain(1);
+    expect(kept).toHaveLength(21);
   });
 });

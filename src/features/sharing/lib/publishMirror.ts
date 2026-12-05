@@ -110,6 +110,35 @@ export async function loadPublishState(db?: MirrorDb): Promise<PublishState> {
   return { containerId, links, linkRoots, blocks };
 }
 
+/**
+ * M8.1: SQL that pins a copy note's current revision as its published base, but only when the
+ * copy's content is exactly what the plan wrote. A copy that was skipped (open, locked, in the
+ * trash) or edited since keeps its old pin. $1 = copy note id, $2 = the planned content.
+ */
+export const PIN_COPY_REVISION_SQL = `UPDATE publish_links
+   SET last_published_copy_revision = (
+     SELECT n.revision FROM notes n WHERE n.id = publish_links.copy_note_id AND n.content = $2
+   )
+ WHERE copy_note_id = $1
+   AND EXISTS (SELECT 1 FROM notes n WHERE n.id = $1 AND n.content = $2 AND n.deleted_at IS NULL)`;
+
+/**
+ * M8.1: the New-device download writes hosted link rows into the local mirror. An upsert, not
+ * INSERT OR REPLACE: a replace would delete the row and lose the local-only
+ * last_published_copy_revision. Five values per row: copy_note_id, root_copy_id, owner_id,
+ * source_note_id, last_published_source_revision.
+ */
+export function pullLinksUpsertSql(rows: number): string {
+  return `INSERT INTO publish_links
+         (copy_note_id, root_copy_id, owner_id, source_note_id, last_published_source_revision)
+       VALUES ${valuesPlaceholders(rows, 5)}
+       ON CONFLICT(copy_note_id) DO UPDATE SET
+         root_copy_id = excluded.root_copy_id,
+         owner_id = excluded.owner_id,
+         source_note_id = excluded.source_note_id,
+         last_published_source_revision = excluded.last_published_source_revision`;
+}
+
 export async function rememberContainer(id: string): Promise<void> {
   await setSetting(PUBLISHED_CONTAINER_KEY, id);
 }
@@ -159,6 +188,12 @@ export async function recordPublish(input: RecordPublishInput, db?: MirrorDb): P
          last_published_source_revision = excluded.last_published_source_revision`,
       params
     );
+  }
+
+  // M8.1: remember which copy revision this publish produced (only where the copy now holds
+  // exactly the planned content).
+  for (const n of plan.notes) {
+    await d.execute(PIN_COPY_REVISION_SQL, [n.copyId, n.content]);
   }
 
   for (const part of chunks(plan.blockRows, CHUNK)) {
