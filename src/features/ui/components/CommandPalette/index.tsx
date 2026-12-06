@@ -261,7 +261,7 @@ const SHORTCUTS = [
   { label: "Previous tab",            keys: ["Ctrl", "Shift", "Tab"] },
   { label: "Toggle sidebar",          keys: ["Ctrl", "\\"] },
   { label: "Search notes",            keys: ["Ctrl", "F"] },
-  { label: "Toggle file tree",        keys: ["Ctrl", "T"] },
+  { label: "New tab",                 keys: ["Ctrl", "T"] },
   { label: "Toggle graph",            keys: ["Ctrl", "Shift", "G"] },
   { label: "Toggle tips",             keys: ["Ctrl", "Shift", "I"] },
   { label: "Reload notes",            keys: ["Ctrl", "Shift", "L"] },
@@ -408,7 +408,7 @@ const replacePane2Tab = useUIStore((s) => s.replacePane2Tab);
       },
     },
     {
-      kind: "action", id: "toggle-file-tree", label: "Toggle File Tree", hint: "Ctrl+T",
+      kind: "action", id: "toggle-file-tree", label: "Toggle File Tree", hint: "",
       action: () => { toggleFileTree(useUIStore.getState().activePaneId); closePalette(); },
     },
     {

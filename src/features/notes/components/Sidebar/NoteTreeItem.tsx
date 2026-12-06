@@ -536,7 +536,7 @@ export function NoteTreeItem({
               <button
                 onClick={(e) => { e.stopPropagation(); triggerItem("new-sub-note"); }}
                 title="New sub-note"
-                className="shrink-0 w-4 h-4 flex items-center justify-center rounded opacity-0 group-hover:opacity-100 transition-opacity duration-100 text-idemora-text-muted hover:text-idemora-text-normal"
+                className="shrink-0 w-4 h-4 flex items-center justify-center rounded cursor-pointer opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all duration-100 text-[color:var(--idemora-text-muted)] hover:text-[color:var(--idemora-text-normal)] hover:bg-black/[0.08] dark:hover:bg-white/[0.1]"
               >
                 <svg width="11" height="11" viewBox="0 0 10 10" fill="none">
                   <path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
@@ -557,7 +557,22 @@ export function NoteTreeItem({
                 </svg>
               </span>
             )}
-            {sharedPeople !== undefined && (
+            {sharedPeople !== undefined && (canShare ? (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setShareOpen(true); }}
+                title={`${markerTooltip(sharedPeople)}. Click to manage.`}
+                aria-label="Manage sharing"
+                className="shrink-0 w-4 h-4 flex items-center justify-center rounded cursor-pointer text-blue-600 dark:text-blue-400 opacity-70 hover:opacity-100 hover:bg-black/[0.08] dark:hover:bg-white/[0.1] transition-all duration-100"
+              >
+                <svg width="9" height="9" viewBox="0 0 10 10" fill="none">
+                  <circle cx="2" cy="5" r="1.4" stroke="currentColor" strokeWidth="1.1"/>
+                  <circle cx="8" cy="2" r="1.4" stroke="currentColor" strokeWidth="1.1"/>
+                  <circle cx="8" cy="8" r="1.4" stroke="currentColor" strokeWidth="1.1"/>
+                  <path d="M3.3 4.4L6.7 2.6M3.3 5.6L6.7 7.4" stroke="currentColor" strokeWidth="1.1"/>
+                </svg>
+              </button>
+            ) : (
               <span className="shrink-0 opacity-40" title={markerTooltip(sharedPeople)}>
                 <svg width="9" height="9" viewBox="0 0 10 10" fill="none">
                   <circle cx="2" cy="5" r="1.4" stroke="currentColor" strokeWidth="1.1"/>
@@ -566,7 +581,7 @@ export function NoteTreeItem({
                   <path d="M3.3 4.4L6.7 2.6M3.3 5.6L6.7 7.4" stroke="currentColor" strokeWidth="1.1"/>
                 </svg>
               </span>
-            )}
+            ))}
             {isRagExcluded && (
               <span className="shrink-0 opacity-40" title="Excluded from search">
                 <svg width="9" height="9" viewBox="0 0 10 10" fill="none">

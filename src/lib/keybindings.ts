@@ -43,6 +43,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { ctrl: true,               key: "n",  keys: ["Ctrl", "N"],           label: "New note in new tab" },
       { ctrl: true, shift: true,  key: "n",  keys: ["Ctrl", "Shift", "N"], label: "New sub-note of open note, in new tab" },
       { ctrl: true, alt: true,                keys: ["Ctrl", "Alt", "N"],   label: "New notepad (local only, hidden from AI)" },
+      { ctrl: true,               key: "t",  keys: ["Ctrl", "T"],           label: "New tab" },
       { ctrl: true,               key: "w",  keys: ["Ctrl", "W"],           label: "Close tab" },
       { ctrl: true,               key: "Tab",keys: ["Ctrl", "Tab"],         label: "Next tab" },
       { ctrl: true, shift: true,  key: "Tab",keys: ["Ctrl", "Shift", "Tab"],"label": "Previous tab" },
@@ -61,7 +62,6 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
   title: "Panels",
   shortcuts: [
-    { ctrl: true,              key: "t",  keys: ["Ctrl", "T"],           label: "Toggle file tree" },
     { ctrl: true,              key: ";",  keys: ["Ctrl", ";"],           label: "Toggle backlinks" },
     { ctrl: true,              key: "'",  keys: ["Ctrl", "'"],           label: "Toggle outline" },
     { ctrl: true,              key: "g",  keys: ["Ctrl", "G"],           label: "Open local graph" },

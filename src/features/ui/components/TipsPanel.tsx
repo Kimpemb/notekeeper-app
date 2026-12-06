@@ -19,7 +19,7 @@ function getTipAction(description: string, _keys?: string[]): (() => void) | und
     "New note": () => noteStore.createNote(),
     "New note in new tab": () => window.dispatchEvent(new CustomEvent("idemora:new-note-new-tab")),
     "Toggle sidebar": () => uiStore.toggleSidebarPanel("notes"),
-    "Toggle file tree": () => uiStore.toggleFileTree(uiStore.activePaneId),
+    "New tab": () => { uiStore.openEmptyTab(); },
     "Toggle graph view": () => uiStore.graphOpen ? uiStore.closeGraph() : uiStore.openGraph(),
     "Toggle tips panel": () => uiStore.toggleTips(),
     "Reload notes": () => {
@@ -79,7 +79,7 @@ const TIPS_BY_CATEGORY: { title: string; tips: Tip[] }[] = [
     title: "View",
     tips: [
       { keys: ["Ctrl", "\\"],           description: "Toggle sidebar" },
-      { keys: ["Ctrl", "T"],            description: "Toggle file tree" },
+      { keys: ["Ctrl", "T"],            description: "New tab" },
       { keys: ["Ctrl", "Shift", "G"],   description: "Toggle graph view" },
       { keys: ["Ctrl", "F"],            description: "Search notes" },
     ],
