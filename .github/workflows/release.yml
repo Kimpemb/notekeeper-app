@@ -66,7 +66,28 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: 'Idemora v__VERSION__'
           releaseBody: |
-            ## What's new in v2.2.5
+            ## What's new in v2.3.0
+
+            **New**
+            - Accounts: create an account in Settings > Sync, confirm it with a code sent to your email, and reset a forgotten password the same way
+            - Sharing (beta): share a note and everything under it with people by their @handle. They get a read-only copy, and it updates when you publish
+            - Teams: share with a group of up to 25 people in one step (manage teams in Settings > Sync)
+            - Shared with me: everything shared with you in one place, grouped by author, with a breadcrumb. Open it with Ctrl+Shift+M
+            - Clone: copy a shared note and its sub-notes into your own vault as an editable copy
+            - Review changes: see how your note differs from its shared copy, publish only the notes you pick or publish everything. Unlink or stop sharing at any time
+            - A Share button in the note header, and Ctrl+Shift+D to open the share dialog for the open note
+            - A warning before you share a note that looks like it contains a password or key
+
+            **Improved**
+            - The shortcut list and command palette now say that Ctrl+T opens a new tab
+            - The sidebar share marker opens the share dialog, and the sub-note "+" button now shows a pointer cursor and a hover highlight
+
+            **Known issues**
+            - Shared copies show placeholders in place of images, attachments, queries and links to notes that are not shared
+            - A share can include up to 1,000 notes
+            - Sharing and the Review changes screen can take a few seconds on very large vaults
+
+            **In v2.2.5**
 
             **New**
             - Drag tabs to reorder them. Dragging works within each pane in split view
