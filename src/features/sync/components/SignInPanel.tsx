@@ -20,6 +20,7 @@ import { CopyDiagnosticsButton } from "@/features/sync/components/CopyDiagnostic
 import { HandleSection } from "@/features/sharing/components/HandleSection";
 import { TeamsSection } from "@/features/sharing/components/TeamsSection";
 import { ErrorDetails } from "@/features/sync/components/ErrorDetails";
+import { AuthForm } from "@/features/sync/components/AuthForm";
 import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, SyncIcons, SyncRow, scrollPaneToTop } from "@/features/sync/components/SyncRow";
 import { classifyError } from "@/features/sync/lib/classifyError";
 import { syncStatus, type StatusTone } from "@/features/sync/lib/syncStatus";
@@ -50,17 +51,11 @@ function Heading({ children }: { children: React.ReactNode }) {
   );
 }
 
-const INPUT =
-  "w-full rounded-md border border-idemora-border bg-idemora-bg-secondary px-3 py-2 text-sm text-idemora-text-normal outline-none focus:border-blue-500";
-
 export function SignInPanel() {
-  const signIn = useSyncStore((s) => s.signIn);
   const signOut = useSyncStore((s) => s.signOut);
   const session = useSyncStore((s) => s.session);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  // A password reset is half done (code accepted, new password not saved): keep the form up.
+  const recovering = useSyncStore((s) => s.recovering);
   // Which page of Settings > Sync is showing. The review list and Backups are pages inside
   // the Settings window (not stacked modals); each has its own back button.
   // Opened from the conflict badge: start on the Needs review list.
@@ -133,7 +128,7 @@ export function SignInPanel() {
     }
   }
 
-  if (session) {
+  if (session && !recovering) {
     if (view === "backups") {
       return (
         <div ref={paneRef} className="text-sm">
@@ -231,45 +226,5 @@ export function SignInPanel() {
     );
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
-    const { error } = await signIn(email, password);
-    setLoading(false);
-    if (error) setError(error);
-  }
-
-  return (
-    <form onSubmit={handleSubmit} className="flex max-w-sm flex-col gap-3 text-sm">
-      <Heading>Sign in</Heading>
-      <p className="-mt-1 text-xs text-idemora-text-muted">
-        Sign in to sync your notes with your online vault. Syncing stays off until you do.
-      </p>
-      <label className="flex flex-col gap-1">
-        <span className="text-xs text-idemora-text-muted">Email</span>
-        <input
-          type="email"
-          autoComplete="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className={INPUT}
-        />
-      </label>
-      <label className="flex flex-col gap-1">
-        <span className="text-xs text-idemora-text-muted">Password</span>
-        <input
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className={INPUT}
-        />
-      </label>
-      {error && <p className="text-sm text-red-500">{error}</p>}
-      <button type="submit" disabled={loading} className={`${BTN_PRIMARY} w-full`}>
-        {loading ? "Signing in…" : "Sign in"}
-      </button>
-    </form>
-  );
+  return <AuthForm />;
 }
