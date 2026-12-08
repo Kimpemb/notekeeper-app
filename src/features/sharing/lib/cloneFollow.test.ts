@@ -19,11 +19,23 @@ try {
   DatabaseSync = null;
 }
 
+// Same tolerance as initDb: a repeated ALTER ADD COLUMN is not an error.
+function runFollowMigrations(raw: any): void {
+  for (const sql of ALL_MIGRATIONS) {
+    if (!/clone_follow/.test(sql)) continue;
+    try {
+      raw.exec(sql);
+    } catch (e) {
+      const msg = String(e);
+      if (msg.includes("duplicate column name") || msg.includes("already exists")) continue;
+      throw e;
+    }
+  }
+}
+
 function makeDb(): FollowDb & { raw: any } {
   const raw = new DatabaseSync!(":memory:");
-  for (const sql of ALL_MIGRATIONS) {
-    if (/clone_follow/.test(sql)) raw.exec(sql);
-  }
+  runFollowMigrations(raw);
   const toQ = (sql: string) => sql.replace(/\$(\d+)/g, "?$1");
   return {
     raw,
@@ -77,6 +89,7 @@ describe("followRowFor (pure)", () => {
     expect(row).toEqual({
       noteId: p.notes[0].newId,
       cloneRootId: p.rootNewId,
+      shareRootId: null,
       sourceNoteId: "r",
       sourceOwnerId: "owner-1",
       baseCopyRevision: 7,
@@ -144,11 +157,44 @@ d("clone_follow in SQLite", () => {
 
   it("has both indexes, and running the migrations twice is harmless", () => {
     const db = makeDb();
-    for (const sql of ALL_MIGRATIONS) if (/clone_follow/.test(sql)) db.raw.exec(sql);
+    runFollowMigrations(db.raw);
     const idx = db.raw
       .prepare(`SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='clone_follow' AND name LIKE 'idx_%' ORDER BY name`)
       .all()
       .map((r: any) => r.name);
-    expect(idx).toEqual(["idx_clone_follow_clone_root_id", "idx_clone_follow_source_note_id"]);
+    expect(idx).toEqual([
+      "idx_clone_follow_clone_root_id",
+      "idx_clone_follow_share_root_id",
+      "idx_clone_follow_source_note_id",
+    ]);
+  });
+
+  it("stores the share root and starts every row as following with no check yet", async () => {
+    const db = makeDb();
+    const p = plan([src("r", null, 3), src("a", "r", 5)]);
+    for (const note of p.notes) {
+      await insertCloneFollow(db, note, { cloneRootId: p.rootNewId, regenerated: false, shareRootId: "share-9" });
+    }
+    const rows = db.raw.prepare(`SELECT * FROM clone_follow`).all() as any[];
+    expect(rows).toHaveLength(2);
+    for (const r of rows) {
+      expect(r.share_root_id).toBe("share-9");
+      expect(r.state).toBe("following");
+      expect(r.seen_parent_id).toBeNull();
+      expect(r.last_checked_at).toBeNull();
+      expect(r.last_applied_at).toBeNull();
+    }
+  });
+
+  it("upgrades a table made by T2.1 (old shape) without losing its rows", () => {
+    const raw = new DatabaseSync!(":memory:");
+    raw.exec(`CREATE TABLE clone_follow (
+      note_id TEXT PRIMARY KEY, clone_root_id TEXT NOT NULL, source_note_id TEXT NOT NULL,
+      source_owner_id TEXT NOT NULL, base_copy_revision INTEGER NOT NULL, base_title TEXT NOT NULL,
+      base_content TEXT NOT NULL, base_tags TEXT, base_frontmatter TEXT, created_at INTEGER NOT NULL)`);
+    raw.exec(`INSERT INTO clone_follow VALUES ('n1','n1','s1','o1',4,'T','{}',NULL,NULL,1)`);
+    runFollowMigrations(raw);
+    const r = raw.prepare(`SELECT note_id, share_root_id, state FROM clone_follow`).get();
+    expect(r).toEqual({ note_id: "n1", share_root_id: null, state: "following" });
   });
 });

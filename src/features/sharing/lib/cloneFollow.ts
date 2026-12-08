@@ -17,6 +17,8 @@ export interface FollowDb {
 export interface CloneFollowRow {
   noteId: string;
   cloneRootId: string;
+  /** The shared copy's share root; null only when the caller does not know it. */
+  shareRootId: string | null;
   sourceNoteId: string;
   sourceOwnerId: string;
   baseCopyRevision: number;
@@ -28,19 +30,20 @@ export interface CloneFollowRow {
 
 export const INSERT_CLONE_FOLLOW_SQL = `INSERT OR REPLACE INTO clone_follow
   (note_id, clone_root_id, source_note_id, source_owner_id, base_copy_revision,
-   base_title, base_content, base_tags, base_frontmatter, created_at)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`;
+   base_title, base_content, base_tags, base_frontmatter, created_at, share_root_id)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`;
 
 /** The follow row for one planned clone note, or null when this note is not tracked. Pure. */
 export function followRowFor(
   note: CloneNotePlan,
-  args: { cloneRootId: string; regenerated: boolean }
+  args: { cloneRootId: string; regenerated: boolean; shareRootId?: string | null }
 ): CloneFollowRow | null {
   if (args.regenerated) return null;
   if (note.forkBaseRevision === null) return null;
   return {
     noteId: note.newId,
     cloneRootId: args.cloneRootId,
+    shareRootId: args.shareRootId ?? null,
     sourceNoteId: note.forkedFromNoteId,
     sourceOwnerId: note.forkedFromOwnerId,
     baseCopyRevision: note.forkBaseRevision,
@@ -55,7 +58,7 @@ export function followRowFor(
 export async function insertCloneFollow(
   db: FollowDb,
   note: CloneNotePlan,
-  args: { cloneRootId: string; regenerated: boolean; now?: number }
+  args: { cloneRootId: string; regenerated: boolean; shareRootId?: string | null; now?: number }
 ): Promise<boolean> {
   const r = followRowFor(note, args);
   if (!r) return false;
@@ -70,6 +73,7 @@ export async function insertCloneFollow(
     r.baseTags,
     r.baseFrontmatter,
     args.now ?? Date.now(),
+    r.shareRootId,
   ]);
   return true;
 }

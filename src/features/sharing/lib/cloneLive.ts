@@ -44,6 +44,8 @@ export interface ClonePrepared {
   notes: CloneNotePlan[];
   regenerated: boolean;
   rootNewId: string;
+  /** The shared copy's share root, kept so the clone's follow rows know which share to check. */
+  shareRootId: string;
 }
 
 /** Fetches the notes (paged) and returns the plan. Writes nothing. Never throws. */
@@ -98,7 +100,7 @@ export async function prepareClone(args: {
     if (!plan.ok) {
       return { ok: false, reason: plan.reason === "root_missing" ? "incomplete" : plan.reason };
     }
-    return { ok: true, notes: plan.notes, regenerated: plan.regenerated, rootNewId: plan.rootNewId };
+    return { ok: true, notes: plan.notes, regenerated: plan.regenerated, rootNewId: plan.rootNewId, shareRootId: args.shareRootId };
   } catch (err) {
     console.warn("[clone] prepare failed:", err);
     return { ok: false, reason: "error", offline: classifyError(err, "load").kind === "offline" };
@@ -170,7 +172,7 @@ export async function writeClone(
         `UPDATE notes SET forked_from_note_id = $1, forked_from_owner_id = $2, fork_base_revision = $3 WHERE id = $4`,
         [n.forkedFromNoteId, n.forkedFromOwnerId, n.forkBaseRevision, n.newId]
       );
-      await insertCloneFollow(db, n, { cloneRootId: plan.rootNewId, regenerated: plan.regenerated });
+      await insertCloneFollow(db, n, { cloneRootId: plan.rootNewId, regenerated: plan.regenerated, shareRootId: plan.shareRootId });
       await afterWrite(n.newId, n.title, n.content);
     }
     await refreshStore();

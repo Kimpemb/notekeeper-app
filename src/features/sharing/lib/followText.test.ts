@@ -1,0 +1,89 @@
+// src/features/sharing/lib/followText.test.ts
+import { describe, expect, it } from "vitest";
+import type { NoteDiffSummary } from "@/features/sharing/lib/publishDiff";
+import {
+  applyButton,
+  checkedAgo,
+  chipText,
+  listTitle,
+  resultLines,
+  statusLabel,
+  stopConfirm,
+  summaryLine,
+} from "@/features/sharing/lib/followText";
+
+const sum = (o: Partial<NoteDiffSummary>): NoteDiffSummary => ({
+  status: "source_only",
+  hasBase: true,
+  fromSource: 0,
+  copyOnly: 0,
+  conflicts: 0,
+  removedInSource: 0,
+  copyDeletedSourceEdited: 0,
+  reviewBlockIds: [],
+  ...o,
+});
+
+describe("chip and titles", () => {
+  it("words each state as the spec does", () => {
+    expect(chipText("amy", "up_to_date")).toBe("From @amy · Up to date");
+    expect(chipText("amy", "updates", 3)).toBe("From @amy · 3 updates");
+    expect(chipText("amy", "updates", 1)).toBe("From @amy · 1 update");
+    expect(chipText("amy", "paused")).toBe("From @amy · Source unavailable");
+    expect(chipText("amy", "untracked")).toBe("Cloned from @amy");
+  });
+  it("does not double an @ and copes with no handle", () => {
+    expect(chipText("@amy", "up_to_date")).toBe("From @amy · Up to date");
+    expect(chipText(null, "untracked")).toBe("Cloned from the source");
+  });
+  it("words the title, button and stop confirmation", () => {
+    expect(listTitle("amy")).toBe("Updates from @amy");
+    expect(applyButton(3)).toBe("Apply safe updates (3)");
+    expect(stopConfirm("amy")).toBe("Stop following? Your notes stay exactly as they are. You won't see updates from @amy for them.");
+  });
+});
+
+describe("checkedAgo", () => {
+  const now = 10_000_000;
+  it("covers never, just now, minutes, hours and days", () => {
+    expect(checkedAgo(now, null)).toBe("Not checked yet");
+    expect(checkedAgo(now, now - 20_000)).toBe("Checked just now");
+    expect(checkedAgo(now, now - 60_000)).toBe("Checked 1 minute ago");
+    expect(checkedAgo(now, now - 2 * 60_000)).toBe("Checked 2 minutes ago");
+    expect(checkedAgo(now, now - 3 * 3_600_000)).toBe("Checked 3 hours ago");
+    expect(checkedAgo(now, now - 49 * 3_600_000)).toBe("Checked 2 days ago");
+    expect(checkedAgo(now, now + 5000)).toBe("Checked just now");
+  });
+});
+
+describe("statusLabel and summaryLine", () => {
+  it("labels every status", () => {
+    expect(statusLabel("unchanged")).toBe("Up to date");
+    expect(statusLabel("source_only")).toBe("Updated in the source");
+    expect(statusLabel("copy_only")).toBe("You changed this");
+    expect(statusLabel("both_mergeable")).toBe("Changed in both places");
+    expect(statusLabel("needs_review")).toBe("Needs your decision");
+    expect(statusLabel("details_only")).toBe("Title or tags changed");
+  });
+  it("describes what changed, with plurals", () => {
+    expect(summaryLine(sum({ fromSource: 1 }))).toBe("1 block changed in the source");
+    expect(summaryLine(sum({ fromSource: 2, copyOnly: 1 }))).toBe("2 blocks changed in the source · 1 block changed by you");
+    expect(summaryLine(sum({ status: "needs_review", conflicts: 1, removedInSource: 1 }))).toBe("2 blocks need your decision");
+    expect(summaryLine(sum({ status: "needs_review", conflicts: 1 }))).toBe("1 block needs your decision");
+    expect(summaryLine(sum({ status: "details_only" }))).toBe("Title or tags changed");
+    expect(summaryLine(sum({ status: "unchanged" }))).toBe("Up to date");
+  });
+});
+
+describe("resultLines", () => {
+  it("reports updates and skips", () => {
+    expect(resultLines({ updated: 3, skippedOpen: 1, skippedBusy: 0, mergeFailed: 0 })).toEqual(["Updated 3 notes.", "1 note skipped because it is open."]);
+    expect(resultLines({ updated: 1, skippedOpen: 2, skippedBusy: 1, mergeFailed: 2 })).toEqual([
+      "Updated 1 note.",
+      "2 notes skipped because they are open.",
+      "1 note skipped because it is busy. Try again in a moment.",
+      "2 notes could not be merged and were left as they were.",
+    ]);
+    expect(resultLines({ updated: 0, skippedOpen: 0, skippedBusy: 0, mergeFailed: 1 })).toEqual(["No notes were updated.", "1 note could not be merged and was left as it was."]);
+  });
+});

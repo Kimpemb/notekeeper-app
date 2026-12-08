@@ -951,4 +951,17 @@ export const ALL_MIGRATIONS: string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_clone_follow_clone_root_id ON clone_follow(clone_root_id)`,
   `CREATE INDEX IF NOT EXISTS idx_clone_follow_source_note_id ON clone_follow(source_note_id)`,
+
+  // Note sharing Tier 2 (T2.1b): the rest of the spec's clone_follow shape (section 7.2), added as
+  // ALTERs so vaults that already ran T2.1 get them too (initDb skips "duplicate column name").
+  // share_root_id: the shared copy's share root (for the one-listing-per-share check). seen_parent_id:
+  // the copy's parent as last seen (null until the first check; a null never reports a move).
+  // state: 'following' | 'paused' | 'stopped' (no CHECK: a failing ALTER at start-up would block the
+  // app, so the three values are enforced in code).
+  `ALTER TABLE clone_follow ADD COLUMN share_root_id TEXT`,
+  `ALTER TABLE clone_follow ADD COLUMN seen_parent_id TEXT`,
+  `ALTER TABLE clone_follow ADD COLUMN state TEXT NOT NULL DEFAULT 'following'`,
+  `ALTER TABLE clone_follow ADD COLUMN last_checked_at INTEGER`,
+  `ALTER TABLE clone_follow ADD COLUMN last_applied_at INTEGER`,
+  `CREATE INDEX IF NOT EXISTS idx_clone_follow_share_root_id ON clone_follow(share_root_id)`,
 ];
