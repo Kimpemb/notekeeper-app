@@ -33,6 +33,7 @@ import {
   type CloneNotePlan,
   type CloneSourceNote,
 } from "@/features/sharing/lib/cloneCore";
+import { insertCloneFollow } from "@/features/sharing/lib/cloneFollow";
 
 const PAGE = 50;
 
@@ -169,6 +170,7 @@ export async function writeClone(
         `UPDATE notes SET forked_from_note_id = $1, forked_from_owner_id = $2, fork_base_revision = $3 WHERE id = $4`,
         [n.forkedFromNoteId, n.forkedFromOwnerId, n.forkBaseRevision, n.newId]
       );
+      await insertCloneFollow(db, n, { cloneRootId: plan.rootNewId, regenerated: plan.regenerated });
       await afterWrite(n.newId, n.title, n.content);
     }
     await refreshStore();

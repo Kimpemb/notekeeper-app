@@ -932,4 +932,23 @@ export const ALL_MIGRATIONS: string[] = [
           WHERE copy_note_id = NEW.note_id
         );
     END`,
+
+  // Note sharing Tier 2 (T2.1): what a clone follows. One row per cloned note. The base_* columns
+  // hold the upstream version the cloner last saw (moved up after every update), so "keep mine" is
+  // remembered. Local only, never sent to the server. A clone without block-id continuity (block
+  // ids regenerated) gets no rows.
+  `CREATE TABLE IF NOT EXISTS clone_follow (
+    note_id             TEXT PRIMARY KEY,
+    clone_root_id       TEXT NOT NULL,
+    source_note_id      TEXT NOT NULL,
+    source_owner_id     TEXT NOT NULL,
+    base_copy_revision  INTEGER NOT NULL,
+    base_title          TEXT NOT NULL,
+    base_content        TEXT NOT NULL,
+    base_tags           TEXT,
+    base_frontmatter    TEXT,
+    created_at          INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_clone_follow_clone_root_id ON clone_follow(clone_root_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_clone_follow_source_note_id ON clone_follow(source_note_id)`,
 ];
