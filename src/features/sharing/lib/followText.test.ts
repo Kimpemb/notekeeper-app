@@ -4,6 +4,9 @@ import type { NoteDiffSummary } from "@/features/sharing/lib/publishDiff";
 import {
   applyButton,
   checkedAgo,
+  chipTooltip,
+  publishedAgo,
+  toMillis,
   chipText,
   listTitle,
   resultLines,
@@ -85,5 +88,34 @@ describe("resultLines", () => {
       "2 notes could not be merged and were left as they were.",
     ]);
     expect(resultLines({ updated: 0, skippedOpen: 0, skippedBusy: 0, mergeFailed: 1 })).toEqual(["No notes were updated.", "1 note could not be merged and was left as it was."]);
+  });
+});
+
+describe("publishedAgo (display only)", () => {
+  const now = Date.parse("2026-12-09T12:00:00Z");
+  it("reads an ISO string, milliseconds and seconds", () => {
+    expect(publishedAgo(now, "2026-12-09T09:00:00Z")).toBe("Published 3 hours ago");
+    expect(publishedAgo(now, now - 5 * 60_000)).toBe("Published 5 minutes ago");
+    expect(publishedAgo(now, Math.floor((now - 2 * 86_400_000) / 1000))).toBe("Published 2 days ago");
+  });
+  it("is hidden when missing, unreadable or in the future", () => {
+    expect(publishedAgo(now, null)).toBeNull();
+    expect(publishedAgo(now, undefined)).toBeNull();
+    expect(publishedAgo(now, "")).toBeNull();
+    expect(publishedAgo(now, "not a date")).toBeNull();
+    expect(publishedAgo(now, now + 3_600_000)).toBeNull();
+  });
+  it("a few minutes ahead (clock skew) reads as just now", () => {
+    expect(publishedAgo(now, now + 60_000)).toBe("Published just now");
+  });
+  it("toMillis handles the three shapes", () => {
+    expect(toMillis(1_700_000_000)).toBe(1_700_000_000_000);
+    expect(toMillis(1_700_000_000_000)).toBe(1_700_000_000_000);
+    expect(toMillis("2026-12-09T12:00:00Z")).toBe(now);
+  });
+  it("chipTooltip joins what is known", () => {
+    expect(chipTooltip("Published 3 hours ago", "Checked just now")).toBe("Published 3 hours ago · Checked just now");
+    expect(chipTooltip(null, "Checked just now")).toBe("Checked just now");
+    expect(chipTooltip(null, null)).toBe("");
   });
 });

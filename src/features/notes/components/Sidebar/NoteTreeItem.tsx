@@ -8,6 +8,8 @@ import { ShareDialog } from "@/features/sharing/components/ShareDialog";
 import { useCopyIdStore } from "@/features/sharing/store/useCopyIdStore";
 import { useShareMarkerStore } from "@/features/sharing/store/useShareMarkerStore";
 import { markerTooltip } from "@/features/sharing/lib/shareMarker";
+import { useFollowStore } from "@/features/sharing/store/useFollowStore";
+import { DOT_TOOLTIP } from "@/features/sharing/lib/followText";
 import { canOfferShare } from "@/features/sharing/lib/shareEligibility";
 import type { Note, BookmarkGroup } from "@/types";
 
@@ -188,6 +190,8 @@ export function NoteTreeItem({
   const copyIds = useCopyIdStore((s) => s.ids);
   // How many people this note is shared with, or undefined when it is not shared (5.6).
   const sharedPeople = useShareMarkerStore((s) => s.marks.get(noteId));
+  // Tier 2: the clone root this note follows, when the source has updates for it (the blue dot).
+  const followRoot = useFollowStore((s) => s.dots.get(noteId));
   const [focusedItem, setFocusedItem] = useState<ContextItemId>("new-sub-note");
   
   // ─── Group picker state ───────────────────────────────────────────────────
@@ -582,6 +586,17 @@ export function NoteTreeItem({
                 </svg>
               </span>
             ))}
+            {followRoot !== undefined && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); useFollowStore.getState().openDialog(followRoot); }}
+                title={DOT_TOOLTIP}
+                aria-label={`${DOT_TOOLTIP}. Open updates.`}
+                className="shrink-0 w-4 h-4 flex items-center justify-center rounded cursor-pointer opacity-90 hover:opacity-100 hover:bg-black/[0.08] dark:hover:bg-white/[0.1] transition-all duration-100"
+              >
+                <span aria-hidden className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+              </button>
+            )}
             {isRagExcluded && (
               <span className="shrink-0 opacity-40" title="Excluded from search">
                 <svg width="9" height="9" viewBox="0 0 10 10" fill="none">

@@ -43,15 +43,52 @@ export const applyButton = (n: number): string => `Apply safe updates (${n})`;
 export const stopConfirm = (handle: string | null): string =>
   `Stop following? Your notes stay exactly as they are. You won't see updates from ${from(handle)} for them.`;
 
+/** "just now", "5 minutes ago", "3 hours ago", "2 days ago". A time in the future reads as "just now". */
+function agoPhrase(now: number, then: number): string {
+  const mins = Math.floor(Math.max(0, now - then) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${noun(mins, "minute", "minutes")} ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${noun(hours, "hour", "hours")} ago`;
+  return `${noun(Math.floor(hours / 24), "day", "days")} ago`;
+}
+
 export function checkedAgo(now: number, checkedAt: number | null): string {
   if (checkedAt === null) return "Not checked yet";
-  const mins = Math.floor(Math.max(0, now - checkedAt) / 60000);
-  if (mins < 1) return "Checked just now";
-  if (mins < 60) return `Checked ${noun(mins, "minute", "minutes")} ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `Checked ${noun(hours, "hour", "hours")} ago`;
-  return `Checked ${noun(Math.floor(hours / 24), "day", "days")} ago`;
+  return `Checked ${agoPhrase(now, checkedAt)}`;
 }
+
+/** The author's clock at push time as milliseconds, or null when it is missing or unreadable. */
+export function toMillis(v: string | number | null | undefined): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const ms = typeof v === "number" ? (v < 1e11 ? v * 1000 : v) : Date.parse(v);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+const CLOCK_SKEW_MS = 5 * 60_000;
+
+/**
+ * "Published 3 hours ago". DISPLAY ONLY: updated_at is the author's device clock at push time, so
+ * it is never used for any decision. Hidden (null) when missing, unreadable, or in the future by
+ * more than a few minutes (a skewed clock), so a wrong-looking time is never shown.
+ */
+export function publishedAgo(now: number, updatedAt: string | number | null | undefined): string | null {
+  const ms = toMillis(updatedAt);
+  if (ms === null || ms > now + CLOCK_SKEW_MS) return null;
+  return `Published ${agoPhrase(now, ms)}`;
+}
+
+/** The chip's hover text: whichever of "Published ..." and "Checked ..." are known. */
+export function chipTooltip(published: string | null, checked: string | null): string {
+  return [published, checked].filter((x): x is string => !!x).join(" · ");
+}
+
+export const GROUP_NEW = "New in the source";
+export const GROUP_REMOVED = "Removed from the source";
+export const GROUP_MOVED = "Moved in the source";
+export const NOTHING_TO_UPDATE = "Nothing to update. Your notes match the source.";
+export const LOADING_UPDATES = "Looking at what changed\u2026";
+export const UPDATES_FAILED = "Couldn't load the changes. Try Check now.";
 
 /** Group heading / row label per diff status (spec 4.4 table). */
 export function statusLabel(status: NoteChangeStatus): string {

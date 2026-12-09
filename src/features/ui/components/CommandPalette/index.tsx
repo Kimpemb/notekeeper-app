@@ -4,6 +4,8 @@ import { useUIStore } from "@/features/ui/store/useUIStore";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useVisibleNotes } from "@/features/sharing/hooks/useVisibleNotes";
 import { shareActiveNote } from "@/features/sharing/lib/shareActiveNote";
+import { useFollowStore } from "@/features/sharing/store/useFollowStore";
+import { pickFollowRoot } from "@/features/sharing/lib/followView";
 import type { Note } from "@/types";
 
 // ── Breadcrumb builder ────────────────────────────────────────────────────────
@@ -426,6 +428,19 @@ const replacePane2Tab = useUIStore((s) => s.replacePane2Tab);
         if (sharedOpen) closeShared();
         else openShared();
         closePalette();
+      },
+    },
+    {
+      kind: "action", id: "check-follow", label: "Check sources for updates", hint: "",
+      action: () => { closePalette(); void useFollowStore.getState().check("manual"); },
+    },
+    {
+      kind: "action", id: "show-follow", label: "Show updates from sources", hint: "",
+      action: () => {
+        closePalette();
+        const f = useFollowStore.getState();
+        const root = pickFollowRoot(useNoteStore.getState().activeNoteId, f.rows, f.views);
+        if (root) f.openDialog(root);
       },
     },
     {

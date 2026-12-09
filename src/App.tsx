@@ -15,6 +15,7 @@ import { ImportModal } from "@/features/ui/components/ImportModal";
  
 import { SettingsModal } from "@/features/ui/components/SettingsModal";
 import { VaultSyncGate } from "@/features/sync/components/VaultSyncGate";
+import { FollowHost } from "@/features/sharing/components/follow/FollowHost";
 import { TabBar } from "@/features/ui/components/TabBar";
 import { SplitDivider } from "@/features/ui/components/SplitDivider";
 import { TipsPanel } from "@/features/ui/components/TipsPanel";
@@ -962,6 +963,7 @@ if (ctrl && e.shiftKey && e.key.toLowerCase() === "c") {
       <ImportModal />
       <SettingsModal />
       <VaultSyncGate />
+      <FollowHost />
        
 
       {graphOpen    && <GraphView    ref={graphViewRef}    initialFocusNoteId={graphFocusNoteId} />}

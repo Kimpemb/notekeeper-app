@@ -44,6 +44,7 @@ import { useDragReorder } from "@/features/editor/hooks/useDragReorder";
 import { Breadcrumb } from "./Breadcrumb";
 import { NoteActionsMenu } from "./NoteActionsMenu";
 import { ShareButton } from "@/features/sharing/components/ShareButton";
+import { FollowChip } from "@/features/sharing/components/follow/FollowChip";
 import { enqueueNoteForIndexing } from "@/features/ai/lib/indexer"
 import { DateChipExtension, DateChipDeletionWatcher } from "./DateChipExtension";
 import { markSubPageInserted } from "@/features/editor/components/Editor/subPageFresh";
@@ -1018,6 +1019,7 @@ if (!contentReady) return null;
                 </svg>
                 Local Graph
               </button>
+              <FollowChip noteId={noteId} />
               <ShareButton noteId={noteId} paneId={paneId} />
               {!note.deleted_at && <NoteActionsMenu noteId={noteId} paneId={paneId} />}
             </div>
