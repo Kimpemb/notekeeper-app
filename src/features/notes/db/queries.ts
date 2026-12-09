@@ -13,6 +13,7 @@ import {
 import { chunkDocument, type SourceType } from "@/features/ai/lib/search/chunker";
 import { isAIHidden } from "@/features/notes/lib/aiHidden";
 import { notCopySql } from "@/features/sharing/lib/copyHidden";
+import { assertNotInsidePublished } from "@/features/sharing/lib/publishedGuard";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -875,6 +876,8 @@ export async function moveNote(id: string, newParentId: string | null): Promise<
     if (parentRows[0]?.source_type === "notepad") {
       throw new Error("Notepads cannot contain sub-notes.");
     }
+    // Published copies (and the Published container) cannot hold other notes.
+    await assertNotInsidePublished(db0, newParentId);
     const descendants = await getAllDescendants(id);
     if (descendants.map(d => d.id).includes(newParentId) || newParentId === id) {
       throw new Error("Cannot move a note into one of its own descendants.");

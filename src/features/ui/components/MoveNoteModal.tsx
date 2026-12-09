@@ -2,6 +2,8 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import type { Note } from "@/types";
+import { useCopyIdStore } from "@/features/sharing/store/useCopyIdStore";
+import { isInsidePublished } from "@/features/sharing/lib/publishedGuard";
 
 interface Props {
   open: boolean;
@@ -12,6 +14,7 @@ interface Props {
 export function MoveNoteModal({ open, noteId, onClose }: Props) {
   const notes    = useNoteStore((s) => s.notes);
   const moveNote = useNoteStore((s) => s.moveNote);
+  const copyIds  = useCopyIdStore((s) => s.ids);
 
   const [query, setQuery]             = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -68,7 +71,12 @@ export function MoveNoteModal({ open, noteId, onClose }: Props) {
     }
 
     const list = notes
-      .filter((n) => !excluded.has(n.id) && !n.deleted_at)
+      .filter((n) =>
+        !excluded.has(n.id) &&
+        !n.deleted_at &&
+        // Published copies and the Published container cannot hold other notes.
+        !isInsidePublished(n.id, (id) => noteMap.get(id)?.parent_id ?? null, copyIds),
+      )
       .map((n) => ({ id: n.id, title: n.title, breadcrumb: breadcrumb(n) }));
 
     const rootOption = note.parent_id !== null
@@ -76,7 +84,7 @@ export function MoveNoteModal({ open, noteId, onClose }: Props) {
       : [];
 
     return [...rootOption, ...list];
-  }, [notes, noteId, open]);
+  }, [notes, noteId, open, copyIds]);
 
   // ── Improved search ranking ────────────────────────────────────────────────
   const getFiltered = useCallback(() => {
