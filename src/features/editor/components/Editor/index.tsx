@@ -1004,12 +1004,13 @@ if (!contentReady) return null;
           </div>
 
           {showEditorButtons && (
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-[20] min-w-0">
               <button
                 onClick={() => openGraphForNote(noteId)}
-                className="flex items-center gap-1.5 px-2.5 h-7 rounded-full text-xs font-medium transition-colors duration-150 text-[color:var(--idemora-text-muted)] hover:text-[color:var(--idemora-text-normal)] hover:bg-black/[0.06] dark:hover:bg-white/[0.07] border border-idemora-border"
+                title="Local Graph"
+                className="shrink min-w-[44px] whitespace-nowrap flex items-center gap-1.5 px-2.5 h-7 rounded-full text-xs font-medium transition-colors duration-150 text-[color:var(--idemora-text-muted)] hover:text-[color:var(--idemora-text-normal)] hover:bg-black/[0.06] dark:hover:bg-white/[0.07] border border-idemora-border"
               >
-                <svg width="11" height="11" viewBox="0 0 14 14" fill="none">
+                <svg className="shrink-0" width="11" height="11" viewBox="0 0 14 14" fill="none">
                   <circle cx="7" cy="7" r="1.5" fill="currentColor"/>
                   <circle cx="2.5" cy="4" r="1.5" fill="currentColor"/>
                   <circle cx="11.5" cy="4" r="1.5" fill="currentColor"/>
@@ -1017,7 +1018,7 @@ if (!contentReady) return null;
                   <circle cx="11.5" cy="10" r="1.5" fill="currentColor"/>
                   <path d="M7 7L2.5 4M7 7l4.5-3M7 7l-4.5 3M7 7l4.5 3" stroke="currentColor" strokeWidth="1" strokeLinecap="round"/>
                 </svg>
-                Local Graph
+                <span className="truncate">Local Graph</span>
               </button>
               <FollowChip noteId={noteId} />
               <ShareButton noteId={noteId} paneId={paneId} />

@@ -11,7 +11,7 @@ import { useFollowStore } from "@/features/sharing/store/useFollowStore";
 import { checkedAgo, chipText, chipTooltip, publishedAgo } from "@/features/sharing/lib/followText";
 
 const BASE =
-  "shrink-0 min-w-0 max-w-[200px] flex items-center gap-1.5 px-2.5 h-7 rounded-full text-xs font-medium border border-idemora-border transition-colors duration-150 ";
+  "shrink-[4] min-w-[56px] whitespace-nowrap max-w-[200px] flex items-center gap-1.5 px-2.5 h-7 rounded-full text-xs font-medium border border-idemora-border transition-colors duration-150 ";
 const QUIET = "text-[color:var(--idemora-text-muted)] hover:text-[color:var(--idemora-text-normal)] hover:bg-black/[0.06] dark:hover:bg-white/[0.07]";
 const UPDATES = "text-blue-600 dark:text-blue-400 hover:bg-blue-500/15 dark:hover:bg-blue-500/15";
 const PAUSED = "text-amber-700 dark:text-amber-400 hover:bg-amber-500/15 dark:hover:bg-amber-500/15";
