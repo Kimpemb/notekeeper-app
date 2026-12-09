@@ -88,6 +88,11 @@ describe("resultLines", () => {
       "2 notes could not be merged and were left as they were.",
     ]);
     expect(resultLines({ updated: 0, skippedOpen: 0, skippedBusy: 0, mergeFailed: 1 })).toEqual(["No notes were updated.", "1 note could not be merged and was left as it was."]);
+    expect(resultLines({ updated: 1, skippedOpen: 0, skippedBusy: 0, mergeFailed: 0, needsReview: 2, writeFailed: 1 })).toEqual([
+      "Updated 1 note.",
+      "2 notes need your decision and were left as they were.",
+      "1 note could not be saved and was left as it was.",
+    ]);
   });
 });
 

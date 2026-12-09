@@ -124,6 +124,10 @@ export interface FollowOutcomeText {
   skippedOpen: number;
   skippedBusy: number;
   mergeFailed: number;
+  /** Notes that needed a decision when the apply ran (they changed since the list was shown). */
+  needsReview?: number;
+  /** Notes whose save failed. */
+  writeFailed?: number;
 }
 
 /** The result of an apply, in plain lines. Empty parts are left out. */
@@ -133,5 +137,10 @@ export function resultLines(o: FollowOutcomeText): string[] {
   if (o.skippedOpen > 0) lines.push(`${noun(o.skippedOpen, "note", "notes")} skipped because ${o.skippedOpen === 1 ? "it is" : "they are"} open.`);
   if (o.skippedBusy > 0) lines.push(`${noun(o.skippedBusy, "note", "notes")} skipped because ${o.skippedBusy === 1 ? "it is" : "they are"} busy. Try again in a moment.`);
   if (o.mergeFailed > 0) lines.push(`${noun(o.mergeFailed, "note", "notes")} could not be merged and ${o.mergeFailed === 1 ? "was" : "were"} left as ${o.mergeFailed === 1 ? "it was" : "they were"}.`);
+  if (o.needsReview) lines.push(`${noun(o.needsReview, "note needs", "notes need")} your decision and ${o.needsReview === 1 ? "was" : "were"} left as ${o.needsReview === 1 ? "it was" : "they were"}.`);
+  if (o.writeFailed) lines.push(`${noun(o.writeFailed, "note", "notes")} could not be saved and ${o.writeFailed === 1 ? "was" : "were"} left as ${o.writeFailed === 1 ? "it was" : "they were"}.`);
   return lines;
 }
+
+export const APPLY_FAILED = "Couldn't update. Check your connection and try again.";
+export const NO_SAFE_UPDATES = "No updates can be applied without a decision.";

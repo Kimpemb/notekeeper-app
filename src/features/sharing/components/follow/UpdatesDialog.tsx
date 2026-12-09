@@ -20,10 +20,12 @@ import {
   GROUP_NEW,
   GROUP_REMOVED,
   LOADING_UPDATES,
+  NO_SAFE_UPDATES,
   NOTHING_TO_UPDATE,
   PAUSED_LINE,
   REMOVED_ROW,
   UPDATES_FAILED,
+  applyButton,
   checkedAgo,
   chipTooltip,
   listTitle,
@@ -66,6 +68,8 @@ export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: ()
   const rows = useFollowStore((s) => s.rows);
   const addedTitles = useFollowStore((s) => s.addedTitles);
   const checking = useFollowStore((s) => s.checking);
+  const applying = useFollowStore((s) => s.applying);
+  const applyLines = useFollowStore((s) => s.applyResults[rootId]);
   const lastResult = useFollowStore((s) => s.lastResult);
   const handle = useFollowStore((s) => (view ? (s.handles[view.ownerId] ?? null) : null));
   const notes = useNoteStore((s) => s.notes);
@@ -129,6 +133,11 @@ export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: ()
           </div>
 
           <div className={`${DIALOG_BODY} space-y-4`}>
+            {applyLines && applyLines.length > 0 && (
+              <div className={INFO_BOX}>
+                {applyLines.map((line) => <p key={line}>{line}</p>)}
+              </div>
+            )}
             {paused && <p className={WARNING_BOX}>{PAUSED_LINE}</p>}
             {(lastResult === "offline" || lastResult === "error" || lastResult === "partial") && (
               <p className="text-xs text-idemora-text-muted">{COULDNT_CHECK}</p>
@@ -177,7 +186,18 @@ export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: ()
           </div>
 
           <div className={DIALOG_FOOTER}>
+            {!loading && !paused && groups.safeCount === 0 && !groups.empty && (
+              <p className="mr-auto text-xs text-idemora-text-muted">{NO_SAFE_UPDATES}</p>
+            )}
             <button type="button" onClick={onClose} className={btn("secondary")}>Close</button>
+            <button
+              type="button"
+              disabled={groups.safeCount === 0 || loading || paused || checking || applying}
+              onClick={() => void useFollowStore.getState().applySafe(rootId)}
+              className={btn("primary")}
+            >
+              {applying ? "Updating\u2026" : applyButton(groups.safeCount)}
+            </button>
           </div>
         </div>
 

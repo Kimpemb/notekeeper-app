@@ -17,6 +17,7 @@ export const KIND_LABEL: Record<BackupKind, string> = {
   whole_note: "Before a whole-note choice",
   purge: "Before a deletion",
   recover: "Before a restore",
+  follow: "Before an update from the source",
 };
 
 export function backupKindLabel(kind: string): string {

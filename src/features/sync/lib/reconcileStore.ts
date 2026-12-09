@@ -25,7 +25,7 @@ export interface SqlDb {
 export const BACKUPS_PER_NOTE = 10;
 export const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
-export type BackupKind = "merge" | "whole_note" | "purge" | "recover";
+export type BackupKind = "merge" | "whole_note" | "purge" | "recover" | "follow";
 
 /** The metadata one side of a backup holds. Null fields are real values (a root note has a null parent). */
 export interface BackupMeta {

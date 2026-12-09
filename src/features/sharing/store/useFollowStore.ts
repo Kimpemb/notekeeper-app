@@ -19,6 +19,8 @@ import {
   type RootView,
 } from "@/features/sharing/lib/followView";
 import { fetchHandles, loadFollowRows, loadForkNotes, loadShareDiffs, runFollowCheck } from "@/features/sharing/lib/followLive";
+import { applySafeUpdates } from "@/features/sharing/lib/followApply";
+import { APPLY_FAILED, resultLines } from "@/features/sharing/lib/followText";
 
 export interface DiffState {
   status: "loading" | "ready" | "error";
@@ -42,12 +44,18 @@ interface FollowStore {
   lastResult: "ok" | "partial" | "offline" | "error" | null;
   dialogRootId: string | null;
   diffs: Record<string, DiffState>;
+  /** An apply is running. */
+  applying: boolean;
+  /** What the last apply of each clone root said, in plain lines (cleared when the dialog closes). */
+  applyResults: Record<string, string[]>;
 
   reload: () => Promise<void>;
   check: (trigger: CheckTrigger) => Promise<void>;
   openDialog: (cloneRootId: string) => void;
   closeDialog: () => void;
   loadDiffs: (cloneRootId: string) => Promise<void>;
+  /** T2.5: applies the safe updates of one clone root, then checks again. */
+  applySafe: (cloneRootId: string) => Promise<void>;
 }
 
 function derive(rows: LoadedFollowRow[], forks: ForkNote[], plan: FollowCheckPlan | null, published: Record<string, string | number | null>) {
@@ -73,6 +81,8 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
   lastResult: null,
   dialogRootId: null,
   diffs: {},
+  applying: false,
+  applyResults: {},
 
   reload: async () => {
     try {
@@ -133,7 +143,7 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
     else void get().loadDiffs(cloneRootId);
   },
 
-  closeDialog: () => set({ dialogRootId: null }),
+  closeDialog: () => set({ dialogRootId: null, applyResults: {} }),
 
   loadDiffs: async (cloneRootId) => {
     const { plan, rows, diffs } = get();
@@ -160,5 +170,31 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
       all.push(...res.diffs);
     }
     set((s) => ({ diffs: { ...s.diffs, [cloneRootId]: { status: "ready", notes: all } } }));
+  },
+
+  applySafe: async (cloneRootId) => {
+    const { plan, rows, applying } = get();
+    if (!plan || applying) return;
+    const byNote = new Map(rows.map((r) => [r.noteId, r]));
+    const targets = plan.shares
+      .map((sp) => ({ shareRootId: sp.shareRootId, noteIds: sp.changed.filter((id) => byNote.get(id)?.cloneRootId === cloneRootId) }))
+      .filter((t) => t.noteIds.length > 0);
+    if (targets.length === 0) return;
+
+    set({ applying: true });
+    const res = await applySafeUpdates(targets);
+    set((s) => ({
+      applying: false,
+      applyResults: { ...s.applyResults, [cloneRootId]: res.ok ? resultLines(res.outcome) : [APPLY_FAILED] },
+    }));
+
+    // Look again: the base moved, so what was applied no longer counts as changed.
+    set((s) => {
+      const { [cloneRootId]: _gone, ...rest } = s.diffs;
+      return { diffs: rest };
+    });
+    await get().reload();
+    await get().check("manual");
+    void get().loadDiffs(cloneRootId);
   },
 }));

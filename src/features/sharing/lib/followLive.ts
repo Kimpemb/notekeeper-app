@@ -253,7 +253,7 @@ export async function runFollowCheck(): Promise<CheckOutcome> {
 
 // ── The diffs for the dialog (read-only) ────────────────────────────────────────────────────────
 
-interface HostedCopy {
+export interface HostedCopy {
   id: string;
   title: string;
   content: string;
@@ -263,7 +263,7 @@ interface HostedCopy {
   parent_id: string | null;
 }
 
-async function fetchCopies(shareRootId: string, ids: string[]): Promise<{ ok: true; copies: Map<string, HostedCopy> } | { ok: false }> {
+export async function fetchCopies(shareRootId: string, ids: string[]): Promise<{ ok: true; copies: Map<string, HostedCopy> } | { ok: false }> {
   const copies = new Map<string, HostedCopy>();
   for (let i = 0; i < ids.length; i += FETCH_PAGE) {
     const res = await supabase
@@ -307,7 +307,7 @@ async function loadLocal(ids: string[]): Promise<Map<string, LocalNote>> {
   return out;
 }
 
-interface BaseRow {
+export interface BaseRow {
   note_id: string;
   base_content: string | null;
   base_title: string | null;
@@ -315,7 +315,7 @@ interface BaseRow {
   base_frontmatter: string | null;
 }
 
-async function loadBases(ids: string[]): Promise<Map<string, BaseRow>> {
+export async function loadBases(ids: string[]): Promise<Map<string, BaseRow>> {
   const db = await getDb();
   const out = new Map<string, BaseRow>();
   for (let i = 0; i < ids.length; i += CHUNK) {
