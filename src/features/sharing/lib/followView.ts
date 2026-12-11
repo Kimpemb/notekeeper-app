@@ -5,7 +5,7 @@
 // store (node-testable).
 
 import type { BlockDiffResult } from "@/features/notes/lib/threeWayDiff";
-import type { DetailsDecision, NoteDetails } from "@/features/sharing/lib/followDiff";
+import { detailsNeedDecision, type DetailsDecision, type NoteDetails } from "@/features/sharing/lib/followDiff";
 import {
   addCounts,
   type FollowCheckPlan,
@@ -172,6 +172,8 @@ export interface NoteDiff {
   theirsRevision: number | null;
   /** True when "Apply safe updates" may take this note without asking (T2.5 uses it). */
   safe: boolean;
+  /** True when nothing needs applying or asking: only the stored base is stale (T2.6b). */
+  clearable: boolean;
 }
 
 const SNIPPET_MAX = 280;
@@ -248,6 +250,11 @@ export function detailLines(d: DetailsDecision, theirs: NoteDetails, mine: NoteD
   return lines;
 }
 
+/** True when this note needs the person's one choice (a block or a detail), T2.6. */
+export function needsDecision(d: Pick<NoteDiff, "summary" | "details">): boolean {
+  return d.summary.status === "needs_review" || detailsNeedDecision(d.details);
+}
+
 // ── Grouping for the Updates dialog ─────────────────────────────────────────────────────────────
 
 export interface DialogGroups {
@@ -291,10 +298,13 @@ export function groupForDialog(
   for (const d of diffs) {
     if (!inRoot(d.noteId)) continue;
     if (d.noBase) g.noBase = true;
+    if (needsDecision(d)) {
+      g.decide.push(d); // also a title or tags difference that cannot be told apart from a conflict
+      continue;
+    }
     switch (d.summary.status) {
       case "source_only": g.updated.push(d); break;
       case "both_mergeable": g.both.push(d); break;
-      case "needs_review": g.decide.push(d); break;
       case "details_only": g.details.push(d); break;
       default: break;
     }

@@ -18,8 +18,10 @@ import {
   type NoteDiff,
   type RootView,
 } from "@/features/sharing/lib/followView";
-import { fetchHandles, loadFollowRows, loadForkNotes, loadShareDiffs, runFollowCheck } from "@/features/sharing/lib/followLive";
+import { fetchHandles, loadFollowRows, loadForkNotes, loadRootDifferences, loadShareDiffs, runFollowCheck } from "@/features/sharing/lib/followLive";
+import type { DifferenceList } from "@/features/sharing/lib/followDifferences";
 import { applySafeUpdates } from "@/features/sharing/lib/followApply";
+import type { FollowChoice } from "@/features/sharing/lib/followApplyCore";
 import { APPLY_FAILED, resultLines } from "@/features/sharing/lib/followText";
 
 export interface DiffState {
@@ -44,6 +46,8 @@ interface FollowStore {
   lastResult: "ok" | "partial" | "offline" | "error" | null;
   dialogRootId: string | null;
   diffs: Record<string, DiffState>;
+  /** T2.6b: how each clone root's notes differ from the source as last seen (local only). */
+  differences: Record<string, DifferenceList>;
   /** An apply is running. */
   applying: boolean;
   /** What the last apply of each clone root said, in plain lines (cleared when the dialog closes). */
@@ -54,8 +58,12 @@ interface FollowStore {
   openDialog: (cloneRootId: string) => void;
   closeDialog: () => void;
   loadDiffs: (cloneRootId: string) => Promise<void>;
+  /** T2.6b: reads the local differences of one clone root. Never writes. */
+  loadDifferences: (cloneRootId: string) => Promise<void>;
   /** T2.5: applies the safe updates of one clone root, then checks again. */
   applySafe: (cloneRootId: string) => Promise<void>;
+  /** T2.6: applies the person's one choice to one note that needs a decision, then checks again. */
+  applyChoice: (cloneRootId: string, noteId: string, choice: FollowChoice) => Promise<void>;
 }
 
 function derive(rows: LoadedFollowRow[], forks: ForkNote[], plan: FollowCheckPlan | null, published: Record<string, string | number | null>) {
@@ -81,6 +89,7 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
   lastResult: null,
   dialogRootId: null,
   diffs: {},
+  differences: {},
   applying: false,
   applyResults: {},
 
@@ -157,6 +166,7 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
     }
     if (byShare.size === 0) {
       set((s) => ({ diffs: { ...s.diffs, [cloneRootId]: { status: "ready", notes: [] } } }));
+      void get().loadDifferences(cloneRootId);
       return;
     }
     set((s) => ({ diffs: { ...s.diffs, [cloneRootId]: { status: "loading", notes: [] } } }));
@@ -170,6 +180,16 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
       all.push(...res.diffs);
     }
     set((s) => ({ diffs: { ...s.diffs, [cloneRootId]: { status: "ready", notes: all } } }));
+    void clearQuietly(cloneRootId, all);
+    void get().loadDifferences(cloneRootId);
+  },
+
+  loadDifferences: async (cloneRootId) => {
+    const { rows, plan } = get();
+    // Notes flagged as changed upstream are shown by the update groups, not here.
+    const changed = new Set((plan?.shares ?? []).flatMap((sp) => sp.changed));
+    const list = await loadRootDifferences(rows, cloneRootId, changed);
+    if (list) set((s) => ({ differences: { ...s.differences, [cloneRootId]: list } }));
   },
 
   applySafe: async (cloneRootId) => {
@@ -188,13 +208,56 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
       applyResults: { ...s.applyResults, [cloneRootId]: res.ok ? resultLines(res.outcome) : [APPLY_FAILED] },
     }));
 
-    // Look again: the base moved, so what was applied no longer counts as changed.
-    set((s) => {
-      const { [cloneRootId]: _gone, ...rest } = s.diffs;
-      return { diffs: rest };
-    });
-    await get().reload();
-    await get().check("manual");
-    void get().loadDiffs(cloneRootId);
+    await settle(cloneRootId);
+  },
+
+  applyChoice: async (cloneRootId, noteId, choice) => {
+    const { rows, applying } = get();
+    const row = rows.find((r) => r.noteId === noteId && r.cloneRootId === cloneRootId && r.state === "following");
+    if (!row?.shareRootId || applying) return;
+    set({ applying: true });
+    const res = await applySafeUpdates([{ shareRootId: row.shareRootId, noteIds: [noteId], choices: { [noteId]: choice } }]);
+    set((s) => ({
+      applying: false,
+      applyResults: { ...s.applyResults, [cloneRootId]: res.ok ? resultLines(res.outcome) : [APPLY_FAILED] },
+    }));
+    await settle(cloneRootId);
   },
 }));
+
+/** After an apply: look again. The base moved, so what was applied no longer counts as changed. */
+async function settle(cloneRootId: string): Promise<void> {
+  useFollowStore.setState((s) => {
+    const { [cloneRootId]: _gone, ...rest } = s.diffs;
+    return { diffs: rest };
+  });
+  await useFollowStore.getState().reload();
+  await useFollowStore.getState().check("manual");
+  void useFollowStore.getState().loadDiffs(cloneRootId);
+}
+
+// Notes already tried this session, by note and source revision, so a note that cannot be cleared
+// (no revision to record) is not tried again on every check.
+const clearTried = new Set<string>();
+
+/**
+ * T2.6b: notes the last check flagged as changed whose content needs nothing (the clone and the
+ * source agree, or only the clone changed) only have a stale base. Move it up so the dot and the
+ * chip clear. Local bookkeeping only: no note is written, and a note that now needs more than that
+ * is left alone. Runs when the dialog has loaded its diffs, so it never adds work to a background check.
+ */
+async function clearQuietly(cloneRootId: string, notes: readonly NoteDiff[]): Promise<void> {
+  const fresh = notes.filter((d) => d.clearable && !clearTried.has(`${d.noteId}:${d.theirsRevision}`));
+  if (fresh.length === 0) return;
+  for (const d of fresh) clearTried.add(`${d.noteId}:${d.theirsRevision}`);
+  const { rows } = useFollowStore.getState();
+  const byShare = new Map<string, string[]>();
+  for (const d of fresh) {
+    const shareRootId = rows.find((r) => r.noteId === d.noteId)?.shareRootId;
+    if (!shareRootId) continue;
+    byShare.set(shareRootId, [...(byShare.get(shareRootId) ?? []), d.noteId]);
+  }
+  if (byShare.size === 0) return;
+  await applySafeUpdates([...byShare].map(([shareRootId, noteIds]) => ({ shareRootId, noteIds, onlyRebase: true })));
+  await settle(cloneRootId);
+}

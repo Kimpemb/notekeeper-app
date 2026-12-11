@@ -96,6 +96,13 @@ describe("resultLines", () => {
   });
 });
 
+describe("resultLines after a choice (T2.6)", () => {
+  it("reports a kept version without saying nothing was updated", () => {
+    expect(resultLines({ updated: 0, skippedOpen: 0, skippedBusy: 0, mergeFailed: 0, keptMine: 1 })).toEqual(["Kept your version of 1 note."]);
+    expect(resultLines({ updated: 1, skippedOpen: 0, skippedBusy: 0, mergeFailed: 0, keptMine: 2 })).toEqual(["Updated 1 note.", "Kept your version of 2 notes."]);
+  });
+});
+
 describe("publishedAgo (display only)", () => {
   const now = Date.parse("2026-12-09T12:00:00Z");
   it("reads an ISO string, milliseconds and seconds", () => {

@@ -36,6 +36,10 @@ export const FIRST_CHECK_LINE = "This is the first check for this clone, so ever
 export const OPEN_IN_TAB = "Open in a tab. Close it to update.";
 export const KEEP_MINE = "Keep mine";
 export const TAKE_SOURCE = "Take the source's version";
+export const APPLY_TO_NOTE = "Apply to this note";
+export const CHOICE_LABEL = "One choice for this whole note";
+export const KEEP_MINE_HINT = "Your version stays. Changes that don't overlap with yours are still taken from the source.";
+export const TAKE_SOURCE_HINT = "Where you differ, the source's version replaces yours. A backup is taken first.";
 export const STOP_FOLLOWING_NOTE = "Stop following this note";
 
 export const listTitle = (handle: string | null): string => `Updates from ${from(handle)}`;
@@ -86,6 +90,10 @@ export function chipTooltip(published: string | null, checked: string | null): s
 export const GROUP_NEW = "New in the source";
 export const GROUP_REMOVED = "Removed from the source";
 export const GROUP_MOVED = "Moved in the source";
+export const GROUP_DIFFERENT = "Different from the source";
+export const DIFFERENT_HINT = "These are your own versions. Updates from the source never replace them without asking.";
+export const NOTHING_TO_UPDATE_BUT_DIFFERENT = "Nothing to update. Your own differences are listed below.";
+export const moreDifferences = (n: number): string => `and ${n} more`;
 export const NOTHING_TO_UPDATE = "Nothing to update. Your notes match the source.";
 export const LOADING_UPDATES = "Looking at what changed\u2026";
 export const UPDATES_FAILED = "Couldn't load the changes. Try Check now.";
@@ -128,12 +136,16 @@ export interface FollowOutcomeText {
   needsReview?: number;
   /** Notes whose save failed. */
   writeFailed?: number;
+  /** Notes where the person chose "Keep mine" and nothing needed writing (T2.6). */
+  keptMine?: number;
 }
 
 /** The result of an apply, in plain lines. Empty parts are left out. */
 export function resultLines(o: FollowOutcomeText): string[] {
   const lines: string[] = [];
-  lines.push(o.updated > 0 ? `Updated ${noun(o.updated, "note", "notes")}.` : "No notes were updated.");
+  if (o.updated > 0) lines.push(`Updated ${noun(o.updated, "note", "notes")}.`);
+  else if (!o.keptMine) lines.push("No notes were updated.");
+  if (o.keptMine) lines.push(`Kept your version of ${noun(o.keptMine, "note", "notes")}.`);
   if (o.skippedOpen > 0) lines.push(`${noun(o.skippedOpen, "note", "notes")} skipped because ${o.skippedOpen === 1 ? "it is" : "they are"} open.`);
   if (o.skippedBusy > 0) lines.push(`${noun(o.skippedBusy, "note", "notes")} skipped because ${o.skippedBusy === 1 ? "it is" : "they are"} busy. Try again in a moment.`);
   if (o.mergeFailed > 0) lines.push(`${noun(o.mergeFailed, "note", "notes")} could not be merged and ${o.mergeFailed === 1 ? "was" : "were"} left as ${o.mergeFailed === 1 ? "it was" : "they were"}.`);

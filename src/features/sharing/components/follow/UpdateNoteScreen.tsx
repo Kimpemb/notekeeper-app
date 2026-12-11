@@ -4,10 +4,25 @@
 // changed and, where a decision will be needed, both versions side by side. Choosing and applying
 // come in a later slice.
 
+import { useState } from "react";
 import { ChevronLeft } from "lucide-react";
-import { DIALOG_BODY, DIALOG_FOOTER, DIALOG_HEADER, ICON_BTN, INFO_BOX, PANEL, SECTION_LABEL, btn } from "@/features/sharing/lib/shareStyles";
-import { FIRST_CHECK_LINE, statusLabel, summaryLine } from "@/features/sharing/lib/followText";
-import type { BlockChange, NoteDiff } from "@/features/sharing/lib/followView";
+import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { useUIStore } from "@/features/ui/store/useUIStore";
+import { DIALOG_BODY, DIALOG_FOOTER, DIALOG_HEADER, ICON_BTN, INFO_BOX, PANEL, SECTION_LABEL, SEGMENT_BOX, btn, segmentClass } from "@/features/sharing/lib/shareStyles";
+import {
+  APPLY_TO_NOTE,
+  CHOICE_LABEL,
+  FIRST_CHECK_LINE,
+  KEEP_MINE,
+  KEEP_MINE_HINT,
+  OPEN_IN_TAB,
+  TAKE_SOURCE,
+  TAKE_SOURCE_HINT,
+  statusLabel,
+  summaryLine,
+} from "@/features/sharing/lib/followText";
+import type { FollowChoice } from "@/features/sharing/lib/followApplyCore";
+import { needsDecision, type BlockChange, type NoteDiff } from "@/features/sharing/lib/followView";
 
 function Snippet({ label, text }: { label: string; text: string | null }) {
   return (
@@ -35,7 +50,21 @@ function ChangeCard({ c }: { c: BlockChange }) {
   );
 }
 
-export function UpdateNoteScreen({ diff, onBack }: { diff: NoteDiff; onBack: () => void }) {
+export function UpdateNoteScreen({
+  diff,
+  onBack,
+  onApply,
+  applying,
+}: {
+  diff: NoteDiff;
+  onBack: () => void;
+  onApply: (choice: FollowChoice) => void;
+  applying: boolean;
+}) {
+  const [choice, setChoice] = useState<FollowChoice>("keep_mine");
+  const decide = needsDecision(diff);
+  // The apply step never writes to a note that is open, so say so here instead of after the click.
+  const isOpen = useUIStore((s) => [...s.tabs, ...s.pane2Tabs].some((t) => t.noteId === diff.noteId)) || useNoteStore((s) => s.activeNoteId === diff.noteId);
   return (
     <>
       <div className={`${DIALOG_HEADER} flex items-center gap-2`}>
@@ -58,9 +87,25 @@ export function UpdateNoteScreen({ diff, onBack }: { diff: NoteDiff; onBack: () 
         {diff.changes.length === 0 && diff.detailLines.length === 0 && (
           <p className="text-sm text-idemora-text-muted">No block changes to show.</p>
         )}
+        {decide && (
+          <div className={`${PANEL} space-y-2`}>
+            <p className={SECTION_LABEL}>{CHOICE_LABEL}</p>
+            <div className={SEGMENT_BOX} role="group" aria-label={CHOICE_LABEL}>
+              <button type="button" aria-pressed={choice === "keep_mine"} disabled={applying} onClick={() => setChoice("keep_mine")} className={segmentClass(choice === "keep_mine")}>{KEEP_MINE}</button>
+              <button type="button" aria-pressed={choice === "take_source"} disabled={applying} onClick={() => setChoice("take_source")} className={segmentClass(choice === "take_source")}>{TAKE_SOURCE}</button>
+            </div>
+            <p className="text-xs text-idemora-text-muted">{choice === "keep_mine" ? KEEP_MINE_HINT : TAKE_SOURCE_HINT}</p>
+          </div>
+        )}
       </div>
       <div className={DIALOG_FOOTER}>
-        <button type="button" onClick={onBack} className={btn("secondary")}>Back</button>
+        {decide && isOpen && <p className="mr-auto text-xs text-idemora-text-muted">{OPEN_IN_TAB}</p>}
+        <button type="button" onClick={onBack} disabled={applying} className={btn("secondary")}>Back</button>
+        {decide && (
+          <button type="button" disabled={isOpen || applying} onClick={() => onApply(choice)} className={btn("primary")}>
+            {applying ? "Updating\u2026" : APPLY_TO_NOTE}
+          </button>
+        )}
       </div>
     </>
   );

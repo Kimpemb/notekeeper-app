@@ -152,6 +152,7 @@ describe("groupForDialog", () => {
     noBase: false,
     theirsRevision: 5,
     safe: status === "source_only" || status === "both_mergeable",
+    clearable: status === "unchanged" || status === "copy_only",
     ...extra,
   });
 
@@ -174,6 +175,15 @@ describe("groupForDialog", () => {
     expect(g.removed).toEqual([{ noteId: "c-gone", title: "T:c-gone" }]);
     expect(g.moved).toEqual([{ noteId: "c-c", title: "T:c-c" }]);
     expect(g.safeCount).toBe(1);
+    expect(g.empty).toBe(false);
+  });
+  it("puts a note whose title or tags need a decision under Needs your decision", () => {
+    const decide = { title: "decide", tags: "same", frontmatter: "same" } as const;
+    const g = groupForDialog("c-root", [diff("c-a", "both_mergeable", { details: decide, safe: false }), diff("c-b", "copy_only", { details: decide }), diff("c-c", "details_only", { details: decide })], null, rs, {}, titleOf);
+    expect(g.decide.map((d) => d.noteId)).toEqual(["c-a", "c-b", "c-c"]);
+    expect(g.both).toEqual([]);
+    expect(g.details).toEqual([]);
+    expect(g.safeCount).toBe(0);
     expect(g.empty).toBe(false);
   });
   it("is empty when nothing needs listing, and flags a missing base", () => {

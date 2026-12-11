@@ -23,7 +23,8 @@ import {
   type ListingRow,
   type ShareListing,
 } from "@/features/sharing/lib/followCore";
-import { decideDetails, detailsDiffer, diffFollow, isSafeUpdate, type NoteDetails } from "@/features/sharing/lib/followDiff";
+import { decideDetails, detailsDiffer, diffFollow, isClearable, isSafeUpdate, type NoteDetails } from "@/features/sharing/lib/followDiff";
+import { noteDifference, sortDifferences, type DifferenceList, type NoteDifference } from "@/features/sharing/lib/followDifferences";
 import {
   blockChanges,
   detailLines,
@@ -381,11 +382,54 @@ export async function loadShareDiffs(
         noBase: !hasBase,
         theirsRevision: copy.revision,
         safe: isSafeUpdate(d.summary, details),
+        clearable: isClearable(d.summary, details),
       });
     }
     return { ok: true, diffs };
   } catch (err) {
     console.warn("[follow] diff failed:", err);
     return { ok: false };
+  }
+}
+
+const DIFFERENCE_SCAN_MAX = 500;
+
+/**
+ * T2.6b: how the followed notes of one clone root differ from the source as last seen (title,
+ * tags, properties, blocks). LOCAL ONLY: no network. Notes the last check flagged as changed
+ * upstream are left out (the update groups already show them). A note with no stored base is left
+ * out (nothing to compare with). At most 500 notes are looked at, so a huge clone stays quick.
+ * READ-ONLY. Returns null if the local read failed.
+ */
+export async function loadRootDifferences(
+  allRows: readonly LoadedFollowRow[],
+  cloneRootId: string,
+  skipNoteIds: ReadonlySet<string>
+): Promise<DifferenceList | null> {
+  try {
+    const wanted = allRows
+      .filter((r) => r.cloneRootId === cloneRootId && r.state === "following" && r.baseCopyRevision !== null && !skipNoteIds.has(r.noteId))
+      .slice(0, DIFFERENCE_SCAN_MAX);
+    if (wanted.length === 0) return { items: [], more: 0 };
+    const ids = wanted.map((r) => r.noteId);
+    const local = await loadLocal(ids);
+    const bases = await loadBases(ids);
+    const found: NoteDifference[] = [];
+    for (const r of wanted) {
+      const mine = local.get(r.noteId);
+      const b = bases.get(r.noteId);
+      if (!mine || !b || b.base_content == null) continue;
+      const diff = await noteDifference(
+        r.noteId,
+        mine.title.trim() || "Untitled",
+        { content: b.base_content, details: { title: b.base_title ?? "", tags: b.base_tags ?? null, frontmatter: b.base_frontmatter ?? null } },
+        { content: mine.content, details: { title: mine.title, tags: mine.tags, frontmatter: mine.frontmatter } }
+      );
+      if (diff) found.push(diff);
+    }
+    return sortDifferences(found);
+  } catch (err) {
+    console.warn("[follow] differences failed:", err);
+    return null;
   }
 }

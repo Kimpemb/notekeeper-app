@@ -9,6 +9,7 @@ import {
   detailsNeedDecision,
   diffFollow,
   followAction,
+  isClearable,
   isSafeUpdate,
   type NoteDetails,
 } from "@/features/sharing/lib/followDiff";
@@ -139,3 +140,21 @@ describe("isSafeUpdate with details", () => {
     expect(isSafeUpdate(s, decideDetails(null, D("B"), D("A")))).toBe(false);
   });
 });
+
+describe("isClearable (T2.6b)", () => {
+  const sum = (status: Parameters<typeof followAction>[0]) => ({ status, hasBase: true, fromSource: 0, copyOnly: 0, conflicts: 0, removedInSource: 0, copyDeletedSourceEdited: 0, reviewBlockIds: [] });
+  const same = { title: "same", tags: "same", frontmatter: "same" } as const;
+  it("is true when nothing needs applying or asking", () => {
+    expect(isClearable(sum("unchanged"), same)).toBe(true);
+    expect(isClearable(sum("copy_only"), same)).toBe(true);
+    expect(isClearable(sum("copy_only"), { ...same, title: "keep_mine" })).toBe(true);
+  });
+  it("is false when the source has something to apply, or a detail to take or decide", () => {
+    expect(isClearable(sum("source_only"), same)).toBe(false);
+    expect(isClearable(sum("both_mergeable"), same)).toBe(false);
+    expect(isClearable(sum("needs_review"), same)).toBe(false);
+    expect(isClearable(sum("details_only"), { ...same, title: "take_theirs" })).toBe(false);
+    expect(isClearable(sum("copy_only"), { ...same, tags: "decide" })).toBe(false);
+  });
+});
+

@@ -11,7 +11,9 @@
 // are untouched. Nothing here touches the sync review queue, and the ordinary push syncs the
 // written notes like any edit.
 //
-// A note that still needs a decision is never written and never rebased (decisions are T2.6).
+// A note that needs a decision and has no choice is never written and never rebased. With a choice
+// (T2.6, "keep_mine" or "take_source") it goes through the same lock, open-tab skip, backup, write
+// and rebase as any other note.
 
 import { getDb } from "@/features/notes/db/client";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
@@ -35,7 +37,7 @@ import { writeBackup } from "@/features/sync/lib/reconcileStore";
 import { rewriteForCopy } from "@/features/sharing/lib/copyContent";
 import { buildCopyToCloneMap } from "@/features/sharing/lib/followCore";
 import { fetchCopies, loadBases, loadFollowRows } from "@/features/sharing/lib/followLive";
-import { planApplyNote } from "@/features/sharing/lib/followApplyCore";
+import { planApplyNote, type FollowChoice } from "@/features/sharing/lib/followApplyCore";
 import { rebaseFollow } from "@/features/sharing/lib/followRebase";
 import type { FollowOutcomeText } from "@/features/sharing/lib/followText";
 
@@ -43,6 +45,13 @@ export interface ApplyTarget {
   shareRootId: string;
   /** Clone note ids the last check flagged as changed in this share. */
   noteIds: string[];
+  /** T2.6: the person's one choice for a note that needs a decision, by clone note id. */
+  choices?: Record<string, FollowChoice>;
+  /**
+   * T2.6b: only move the base up for notes with nothing to apply. A note that would need a write
+   * or a decision under the fresh data is left alone and not counted. Never writes a note.
+   */
+  onlyRebase?: boolean;
 }
 
 export type ApplyResult = { ok: true; outcome: FollowOutcomeText } | { ok: false };
@@ -80,7 +89,7 @@ async function afterWrite(noteId: string, title: string, content: string): Promi
 
 /** Applies every safe update among the notes the last check flagged. Never throws. */
 export async function applySafeUpdates(targets: ApplyTarget[]): Promise<ApplyResult> {
-  const outcome = { updated: 0, skippedOpen: 0, skippedBusy: 0, mergeFailed: 0, needsReview: 0, writeFailed: 0 };
+  const outcome = { updated: 0, skippedOpen: 0, skippedBusy: 0, mergeFailed: 0, needsReview: 0, writeFailed: 0, keptMine: 0 };
   let touched = false;
   try {
     const db = await getDb();
@@ -134,8 +143,9 @@ export async function applySafeUpdates(targets: ApplyTarget[]): Promise<ApplyRes
               : null,
             theirs: { content: theirsContent, details: { title: copy.title, tags: copy.tags, frontmatter: copy.frontmatter }, revision: copy.revision, parentId: copy.parent_id },
             mine: { content: local.content, details: { title: local.title, tags: local.tags, frontmatter: local.frontmatter } },
-          });
+          }, t.choices?.[r.noteId]);
 
+          if (t.onlyRebase && plan.kind !== "rebase_only") continue;
           if (plan.kind === "needs_decision") {
             outcome.needsReview++;
             continue;
@@ -145,7 +155,12 @@ export async function applySafeUpdates(targets: ApplyTarget[]): Promise<ApplyRes
             continue;
           }
           if (plan.kind === "rebase_only") {
-            if (plan.base) await rebaseFollow(db, r.noteId, plan.base, null);
+            if (plan.base) {
+              await rebaseFollow(db, r.noteId, plan.base, null);
+              if (plan.decided) outcome.keptMine++;
+            } else if (plan.decided) {
+              outcome.needsReview++; // no revision to record: the decision cannot be remembered yet
+            }
             continue;
           }
 

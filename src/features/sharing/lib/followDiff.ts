@@ -124,3 +124,13 @@ export function isSafeUpdate(summary: NoteDiffSummary, details?: DetailsDecision
   }
   return false;
 }
+
+/**
+ * True when this note has nothing to apply and nothing to ask (T2.6b): the clone and the source
+ * agree, or only the clone changed, and no title, tags or properties need taking or deciding. Only
+ * its bookkeeping is stale (the stored base is older than the source), so the base can be moved
+ * up quietly. No note is written.
+ */
+export function isClearable(summary: NoteDiffSummary, details: DetailsDecision): boolean {
+  return (summary.status === "unchanged" || summary.status === "copy_only") && !detailsDiffer(details);
+}

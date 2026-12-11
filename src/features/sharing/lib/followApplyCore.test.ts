@@ -107,3 +107,96 @@ describe("planApplyNote", () => {
     expect(next.kind).toBe("rebase_only");
   });
 });
+
+describe("planApplyNote with a choice (T2.6)", () => {
+  const conflict = { theirs: doc(para("a", "A"), para("b", "B src"), para("c", "C")), mine: doc(para("a", "A"), para("b", "B mine"), para("c", "C")) };
+  const conflictPlus = { theirs: doc(para("a", "A2"), para("b", "B src"), para("c", "C")), mine: doc(para("a", "A"), para("b", "B mine"), para("c", "C")) };
+
+  it("without a choice a conflict is still left alone", async () => {
+    expect((await planApplyNote(input(conflict))).kind).toBe("needs_decision");
+  });
+
+  it("keep mine on a lone conflict: nothing is written and the base moves up", async () => {
+    const p = await planApplyNote(input(conflict), "keep_mine");
+    expect(p.kind).toBe("rebase_only");
+    if (p.kind !== "rebase_only") return;
+    expect(p.decided).toBe(true);
+    expect(p.base?.baseContent).toBe(conflict.theirs);
+  });
+
+  it("keep mine remembered: the next plan against the moved base has nothing to decide", async () => {
+    const p = await planApplyNote(input({ ...conflict, base: conflict.theirs }));
+    expect(p.kind).toBe("rebase_only");
+    if (p.kind === "rebase_only") expect(p.decided).toBe(false);
+  });
+
+  it("take the source: the conflicting block is replaced and the base moves up", async () => {
+    const p = await planApplyNote(input(conflict), "take_source");
+    expect(p.kind).toBe("write");
+    if (p.kind !== "write") return;
+    expect(texts(p.content as string)).toEqual(["A", "B src", "C"]);
+    expect(p.decided).toBe(true);
+    expect(p.base?.baseContent).toBe(conflict.theirs);
+  });
+
+  it("keep mine still takes the non-overlapping upstream block", async () => {
+    const p = await planApplyNote(input(conflictPlus), "keep_mine");
+    expect(p.kind).toBe("write");
+    if (p.kind === "write") expect(texts(p.content as string)).toEqual(["A2", "B mine", "C"]);
+  });
+
+  it("take the source restores a block the clone removed and the source edited", async () => {
+    const theirs = doc(para("a", "A"), para("b", "B edited"), para("c", "C"));
+    const mine = doc(para("a", "A"), para("c", "C"));
+    const keep = await planApplyNote(input({ theirs, mine }), "keep_mine");
+    expect(keep.kind).toBe("rebase_only");
+    const take = await planApplyNote(input({ theirs, mine }), "take_source");
+    expect(take.kind).toBe("write");
+    if (take.kind === "write") expect(texts(take.content as string)).toEqual(["A", "B edited", "C"]);
+  });
+
+  it("take the source removes a block the source deleted", async () => {
+    const theirs = doc(para("a", "A"), para("c", "C"));
+    const mine = doc(para("a", "A"), para("b", "B mine"), para("c", "C"));
+    const take = await planApplyNote(input({ theirs, mine }), "take_source");
+    expect(take.kind).toBe("write");
+    if (take.kind === "write") expect(texts(take.content as string)).toEqual(["A", "C"]);
+  });
+
+  it("no stored base: both choices settle the note and set the base", async () => {
+    const theirs = doc(para("a", "A src"), para("b", "B"), para("c", "C"));
+    const mine = doc(para("a", "A mine"), para("b", "B"), para("c", "C"));
+    const keep = await planApplyNote(input({ base: null, theirs, mine }), "keep_mine");
+    expect(keep.kind).toBe("rebase_only");
+    if (keep.kind === "rebase_only") expect(keep.base?.baseContent).toBe(theirs);
+    const take = await planApplyNote(input({ base: null, theirs, mine }), "take_source");
+    expect(take.kind).toBe("write");
+    if (take.kind === "write") expect(texts(take.content as string)).toEqual(["A src", "B", "C"]);
+  });
+
+  it("no stored base and a title difference: the choice answers the title too", async () => {
+    const same = doc(para("a", "A"));
+    const keep = await planApplyNote(input({ base: null, theirs: same, mine: same, theirsD: d("Src title"), mineD: d("My title") }), "keep_mine");
+    expect(keep.kind).toBe("rebase_only");
+    const take = await planApplyNote(input({ base: null, theirs: same, mine: same, theirsD: d("Src title"), mineD: d("My title") }), "take_source");
+    expect(take.kind).toBe("write");
+    if (take.kind === "write") expect(take.details).toEqual({ title: "Src title" });
+  });
+
+  it("a choice for a note that no longer needs one changes nothing extra", async () => {
+    const theirs = doc(para("a", "A2"), para("b", "B"), para("c", "C"));
+    const p = await planApplyNote(input({ theirs, mine: BASE }), "take_source");
+    expect(p.kind).toBe("write");
+    if (p.kind === "write") {
+      expect(texts(p.content as string)).toEqual(["A2", "B", "C"]);
+      expect(p.decided).toBe(false);
+    }
+  });
+
+  it("an unknown revision: a decided note gets no new base", async () => {
+    const p = await planApplyNote(input({ ...conflict, rev: null }), "keep_mine");
+    expect(p.kind).toBe("rebase_only");
+    if (p.kind === "rebase_only") expect(p.base).toBeNull();
+  });
+});
+

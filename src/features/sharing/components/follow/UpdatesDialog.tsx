@@ -1,9 +1,9 @@
 // src/features/sharing/components/follow/UpdatesDialog.tsx
 //
 // Tier 2 (T2.4): "Updates from @amy". A fixed-size card in the style of the share dialog: a list
-// of what changed in the source, and a slide-in screen for one note. READ-ONLY in this slice: no
-// button here changes a note. Grouped as the spec says: Updated in the source, Changed in both
-// places, Needs your decision, Title or tags changed, New in the source, Removed from the source,
+// of what changed in the source, and a slide-in screen for one note. Nothing changes without a
+// click: "Apply safe updates" (T2.5) and the one choice per note (T2.6). Grouped as the spec says:
+// Updated in the source, Changed in both places, Needs your decision, Title or tags changed, New in the source, Removed from the source,
 // Moved in the source.
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -16,12 +16,15 @@ import {
   COULDNT_CHECK,
   EDITED_BY_YOU,
   FIRST_CHECK_LINE,
+  DIFFERENT_HINT,
+  GROUP_DIFFERENT,
   GROUP_MOVED,
   GROUP_NEW,
   GROUP_REMOVED,
   LOADING_UPDATES,
   NO_SAFE_UPDATES,
   NOTHING_TO_UPDATE,
+  NOTHING_TO_UPDATE_BUT_DIFFERENT,
   PAUSED_LINE,
   REMOVED_ROW,
   UPDATES_FAILED,
@@ -29,6 +32,7 @@ import {
   checkedAgo,
   chipTooltip,
   listTitle,
+  moreDifferences,
   publishedAgo,
   statusLabel,
   summaryLine,
@@ -64,6 +68,7 @@ function NoteRow({ d, onOpen }: { d: NoteDiff; onOpen: () => void }) {
 export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: () => void }) {
   const view = useFollowStore((s) => s.views.get(rootId));
   const diffState = useFollowStore((s) => s.diffs[rootId]);
+  const differences = useFollowStore((s) => s.differences[rootId]);
   const plan = useFollowStore((s) => s.plan);
   const rows = useFollowStore((s) => s.rows);
   const addedTitles = useFollowStore((s) => s.addedTitles);
@@ -89,6 +94,13 @@ export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: ()
     [rootId, diffState, plan, rows, addedTitles, titleOf]
   );
   const openDiff = openId ? (diffState?.notes.find((d) => d.noteId === openId) ?? null) : null;
+
+  // When an apply finishes, go back to the list: its result lines are shown there.
+  const wasApplying = useRef(false);
+  useEffect(() => {
+    if (wasApplying.current && !applying) setOpenId(null);
+    wasApplying.current = applying;
+  }, [applying]);
 
   useEffect(() => {
     void useFollowStore.getState().loadDiffs(rootId);
@@ -181,7 +193,21 @@ export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: ()
               </Group>
             )}
             {!loading && !paused && groups.empty && diffState?.status !== "error" && (
-              <p className="text-sm text-idemora-text-muted">{NOTHING_TO_UPDATE}</p>
+              <p className="text-sm text-idemora-text-muted">{(differences?.items.length ?? 0) > 0 ? NOTHING_TO_UPDATE_BUT_DIFFERENT : NOTHING_TO_UPDATE}</p>
+            )}
+            {!paused && differences && differences.items.length > 0 && (
+              <Group title={GROUP_DIFFERENT}>
+                <p className={`${CARD_ROW} text-xs text-idemora-text-muted`}>{DIFFERENT_HINT}</p>
+                {differences.items.map((x) => (
+                  <div key={x.noteId} className={CARD_ROW}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm text-idemora-text-normal truncate">{x.title}</span>
+                      {x.lines.map((line) => <span key={line} className="block text-xs text-idemora-text-muted">{line}</span>)}
+                    </span>
+                  </div>
+                ))}
+                {differences.more > 0 && <p className={`${CARD_ROW} text-xs text-idemora-text-muted`}>{moreDifferences(differences.more)}</p>}
+              </Group>
             )}
           </div>
 
@@ -206,7 +232,14 @@ export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: ()
           className={`${PANE} bg-idemora-bg-primary shadow-[-12px_0_24px_rgba(0,0,0,0.18)] ${noteOpen ? "translate-x-0" : "translate-x-full pointer-events-none"}`}
           aria-hidden={!noteOpen}
         >
-          {openDiff && <UpdateNoteScreen diff={openDiff} onBack={() => setOpenId(null)} />}
+          {openDiff && (
+            <UpdateNoteScreen
+              diff={openDiff}
+              onBack={() => setOpenId(null)}
+              applying={applying}
+              onApply={(choice) => void useFollowStore.getState().applyChoice(rootId, openDiff.noteId, choice)}
+            />
+          )}
         </div>
       </div>
     </div>
