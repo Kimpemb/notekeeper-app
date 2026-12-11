@@ -36,6 +36,7 @@ import { isNoteOpen } from "@/features/sync/lib/pullFromHostedSync";
 import { writeBackup } from "@/features/sync/lib/reconcileStore";
 import { rewriteForCopy } from "@/features/sharing/lib/copyContent";
 import { buildCopyToCloneMap } from "@/features/sharing/lib/followCore";
+import { referencesAny } from "@/features/sharing/lib/followAddCore";
 import { fetchCopies, loadBases, loadFollowRows } from "@/features/sharing/lib/followLive";
 import { planApplyNote, type FollowChoice } from "@/features/sharing/lib/followApplyCore";
 import { rebaseFollow } from "@/features/sharing/lib/followRebase";
@@ -52,6 +53,12 @@ export interface ApplyTarget {
    * or a decision under the fresh data is left alone and not counted. Never writes a note.
    */
   onlyRebase?: boolean;
+  /**
+   * T2.7a: copy ids of new upstream notes that have not been added yet. A source text that links to
+   * one of them is held back (not written, not rebased): without a clone to point at, the link would
+   * be dropped and the base moved up, and it would never come back. Add the new notes first.
+   */
+  pendingNewCopyIds?: string[];
 }
 
 export type ApplyResult = { ok: true; outcome: FollowOutcomeText } | { ok: false };
@@ -67,7 +74,7 @@ interface LocalRow {
 }
 
 /** Best-effort follow-ups after a clone note's content is written. Never throws. Same as the clone writer. */
-async function afterWrite(noteId: string, title: string, content: string): Promise<void> {
+export async function afterWrite(noteId: string, title: string, content: string): Promise<void> {
   try {
     await writeBlockRevisionSnapshot(noteId, content);
   } catch (err) {
@@ -89,7 +96,7 @@ async function afterWrite(noteId: string, title: string, content: string): Promi
 
 /** Applies every safe update among the notes the last check flagged. Never throws. */
 export async function applySafeUpdates(targets: ApplyTarget[]): Promise<ApplyResult> {
-  const outcome = { updated: 0, skippedOpen: 0, skippedBusy: 0, mergeFailed: 0, needsReview: 0, writeFailed: 0, keptMine: 0 };
+  const outcome = { updated: 0, skippedOpen: 0, skippedBusy: 0, mergeFailed: 0, needsReview: 0, writeFailed: 0, keptMine: 0, waitingForNew: 0 };
   let touched = false;
   try {
     const db = await getDb();
@@ -103,11 +110,16 @@ export async function applySafeUpdates(targets: ApplyTarget[]): Promise<ApplyRes
       const fetched = await fetchCopies(t.shareRootId, wanted.map((r) => r!.sourceNoteId));
       if (!fetched.ok) return { ok: false };
       const bases = await loadBases(wanted.map((r) => r!.noteId));
+      const pending = new Set(t.pendingNewCopyIds ?? []);
 
       for (const r of wanted) {
         if (!r) continue;
         const copy = fetched.copies.get(r.sourceNoteId);
         if (!copy) continue; // gone since the check: the next check reports it
+        if (referencesAny(copy.content, pending)) {
+          if (!t.onlyRebase) outcome.waitingForNew++; // add the new notes first, then this one updates
+          continue;
+        }
 
         let theirsContent: string;
         try {
@@ -232,7 +244,7 @@ export async function applySafeUpdates(targets: ApplyTarget[]): Promise<ApplyRes
   return { ok: true, outcome };
 }
 
-async function refreshStore(): Promise<void> {
+export async function refreshStore(): Promise<void> {
   try {
     const [notes, trashedNotes] = await Promise.all([getAllNotes(), getTrashedNotes()]);
     useNoteStore.setState({ notes, trashedNotes });

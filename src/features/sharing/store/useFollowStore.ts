@@ -21,8 +21,9 @@ import {
 import { fetchHandles, loadFollowRows, loadForkNotes, loadRootDifferences, loadShareDiffs, runFollowCheck } from "@/features/sharing/lib/followLive";
 import type { DifferenceList } from "@/features/sharing/lib/followDifferences";
 import { applySafeUpdates } from "@/features/sharing/lib/followApply";
+import { addNewNotes } from "@/features/sharing/lib/followAdd";
 import type { FollowChoice } from "@/features/sharing/lib/followApplyCore";
-import { APPLY_FAILED, resultLines } from "@/features/sharing/lib/followText";
+import { ADD_FAILED, APPLY_FAILED, addResultLines, resultLines } from "@/features/sharing/lib/followText";
 
 export interface DiffState {
   status: "loading" | "ready" | "error";
@@ -64,6 +65,8 @@ interface FollowStore {
   applySafe: (cloneRootId: string) => Promise<void>;
   /** T2.6: applies the person's one choice to one note that needs a decision, then checks again. */
   applyChoice: (cloneRootId: string, noteId: string, choice: FollowChoice) => Promise<void>;
+  /** T2.7a: adds the new upstream notes of one clone root, then checks again. */
+  addNew: (cloneRootId: string) => Promise<void>;
 }
 
 function derive(rows: LoadedFollowRow[], forks: ForkNote[], plan: FollowCheckPlan | null, published: Record<string, string | number | null>) {
@@ -197,7 +200,7 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
     if (!plan || applying) return;
     const byNote = new Map(rows.map((r) => [r.noteId, r]));
     const targets = plan.shares
-      .map((sp) => ({ shareRootId: sp.shareRootId, noteIds: sp.changed.filter((id) => byNote.get(id)?.cloneRootId === cloneRootId) }))
+      .map((sp) => ({ shareRootId: sp.shareRootId, noteIds: sp.changed.filter((id) => byNote.get(id)?.cloneRootId === cloneRootId), pendingNewCopyIds: sp.added }))
       .filter((t) => t.noteIds.length > 0);
     if (targets.length === 0) return;
 
@@ -216,11 +219,31 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
     const row = rows.find((r) => r.noteId === noteId && r.cloneRootId === cloneRootId && r.state === "following");
     if (!row?.shareRootId || applying) return;
     set({ applying: true });
-    const res = await applySafeUpdates([{ shareRootId: row.shareRootId, noteIds: [noteId], choices: { [noteId]: choice } }]);
+    const pendingNewCopyIds = get().plan?.shares.find((sp) => sp.shareRootId === row.shareRootId)?.added ?? [];
+    const res = await applySafeUpdates([{ shareRootId: row.shareRootId, noteIds: [noteId], choices: { [noteId]: choice }, pendingNewCopyIds }]);
     set((s) => ({
       applying: false,
       applyResults: { ...s.applyResults, [cloneRootId]: res.ok ? resultLines(res.outcome) : [APPLY_FAILED] },
     }));
+    await settle(cloneRootId);
+  },
+
+  addNew: async (cloneRootId) => {
+    const { plan, rows, applying } = get();
+    if (!plan || applying) return;
+    const byCopy = new Map(rows.map((r) => [r.sourceNoteId, r]));
+    const targets = plan.shares
+      .map((sp) => ({ shareRootId: sp.shareRootId, copyIds: sp.added.filter((id) => byCopy.get(sp.addedAnchor[id])?.cloneRootId === cloneRootId) }))
+      .filter((t) => t.copyIds.length > 0);
+    if (targets.length === 0) return;
+
+    set({ applying: true });
+    const res = await addNewNotes(targets);
+    set((s) => ({
+      applying: false,
+      applyResults: { ...s.applyResults, [cloneRootId]: res.ok ? addResultLines(res.outcome) : [ADD_FAILED] },
+    }));
+
     await settle(cloneRootId);
   },
 }));
@@ -258,6 +281,14 @@ async function clearQuietly(cloneRootId: string, notes: readonly NoteDiff[]): Pr
     byShare.set(shareRootId, [...(byShare.get(shareRootId) ?? []), d.noteId]);
   }
   if (byShare.size === 0) return;
-  await applySafeUpdates([...byShare].map(([shareRootId, noteIds]) => ({ shareRootId, noteIds, onlyRebase: true })));
+  const shares = useFollowStore.getState().plan?.shares ?? [];
+  await applySafeUpdates(
+    [...byShare].map(([shareRootId, noteIds]) => ({
+      shareRootId,
+      noteIds,
+      onlyRebase: true,
+      pendingNewCopyIds: shares.find((sp) => sp.shareRootId === shareRootId)?.added ?? [],
+    }))
+  );
   await settle(cloneRootId);
 }

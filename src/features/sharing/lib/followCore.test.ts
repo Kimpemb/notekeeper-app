@@ -147,3 +147,68 @@ describe("buildCopyToCloneMap", () => {
     expect([...m]).toEqual([["a", "c-a"], ["b", "c-b"]]);
   });
 });
+
+describe("planFollowCheck: new notes in new folders", () => {
+  const follow = [row("c-root", "root", 3), row("c-a", "a", 3, { seenParentId: "root" })];
+
+  it("a new folder arrives with everything under it, parents first, all anchored to the followed note", () => {
+    const listing = [
+      copyRow("root", 3),
+      copyRow("a", 3, { parent_id: "root" }),
+      copyRow("kid", 1, { parent_id: "folder" }), // listed before its parent on purpose
+      copyRow("folder", 1, { parent_id: "a" }),
+      copyRow("deep", 1, { parent_id: "kid" }),
+    ];
+    const p = run(listing, follow).shares[0];
+    expect(p.added).toEqual(["folder", "kid", "deep"]);
+    expect(p.addedParent).toEqual({ folder: "a", kid: "folder", deep: "kid" });
+    expect(p.addedAnchor).toEqual({ folder: "a", kid: "a", deep: "a" });
+    expect(p.counts.added).toBe(3);
+  });
+
+  it("a new note under a deleted note or under a stopped note is not added", () => {
+    const rows2 = [row("c-root", "root", 3, { state: "stopped" }), row("c-a", "a", 3), row("c-b", "b", 3)];
+    const listing = [
+      copyRow("root", 3),
+      copyRow("a", 3, { parent_id: "root" }),
+      copyRow("b", 4, { parent_id: "root", deleted_at: "2026-12-01" }),
+      copyRow("under-stopped", 1, { parent_id: "root" }),
+      copyRow("under-deleted", 1, { parent_id: "b" }),
+      copyRow("under-deleted-folder-kid", 1, { parent_id: "under-deleted" }),
+    ];
+    const p = run(listing, rows2).shares[0];
+    expect(p.added).toEqual([]);
+  });
+
+  it("a deleted new note is not added, and neither is anything under it", () => {
+    const listing = [copyRow("root", 3), copyRow("a", 3, { parent_id: "root" }), copyRow("gone", 1, { parent_id: "a", deleted_at: "2026-12-01" }), copyRow("under-gone", 1, { parent_id: "gone" })];
+    expect(run(listing, follow).shares[0].added).toEqual([]);
+  });
+
+  it("a note that already has a row is never reported as new", () => {
+    const listing = [copyRow("root", 3), copyRow("a", 3, { parent_id: "root" })];
+    const p = run(listing, follow).shares[0];
+    expect(p.added).toEqual([]);
+    expect(p.addedAnchor).toEqual({});
+  });
+});
+
+describe("planFollowCheck: notes the person removed", () => {
+  const follow = [row("c-root", "root", 3), row("c-a", "a", 3, { seenParentId: "root" })];
+  const listing = [
+    copyRow("root", 3),
+    copyRow("a", 3, { parent_id: "root" }),
+    copyRow("trashed", 1, { parent_id: "a" }),
+    copyRow("trashed-kid", 1, { parent_id: "trashed" }),
+    copyRow("fresh", 1, { parent_id: "a" }),
+  ];
+  it("a copy whose clone was trashed or deleted is not offered as new, and nothing under it is", () => {
+    const p = planFollowCheck([{ shareRootId: "S", rows: listing }], follow, new Set(["trashed"])).shares[0];
+    expect(p.added).toEqual(["fresh"]);
+    expect(p.counts.added).toBe(1);
+  });
+  it("without a removed set every new note is offered, as before", () => {
+    expect(run(listing, follow).shares[0].added).toEqual(["trashed", "fresh", "trashed-kid"]);
+  });
+});
+

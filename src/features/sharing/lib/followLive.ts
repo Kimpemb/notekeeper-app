@@ -80,6 +80,19 @@ export async function loadFollowRows(): Promise<LoadedFollowRow[]> {
   }));
 }
 
+/**
+ * Copy ids whose clone note is in the trash or gone. The person removed those notes, so a check
+ * must not offer them again as new (and a second row for the same copy would duplicate them).
+ */
+export async function loadDismissedCopyIds(): Promise<Set<string>> {
+  const db = await getDb();
+  const rows = await db.select<{ source_note_id: string }[]>(
+    `SELECT f.source_note_id FROM clone_follow f LEFT JOIN notes n ON n.id = f.note_id
+      WHERE n.id IS NULL OR n.deleted_at IS NOT NULL`
+  );
+  return new Set(rows.map((r) => r.source_note_id));
+}
+
 /** Cloned notes (they have forked_from_note_id), for the plain "Cloned from" chip. */
 export async function loadForkNotes(): Promise<ForkNote[]> {
   const db = await getDb();
@@ -219,7 +232,7 @@ export async function runFollowCheck(): Promise<CheckOutcome> {
       publishedByShare[id] = newestUpdate(res.rows);
     }
 
-    const plan = planFollowCheck(listings, rows);
+    const plan = planFollowCheck(listings, rows, await loadDismissedCopyIds());
 
     // Remember what the check saw. Follow metadata only; no note is touched.
     const now = Date.now();

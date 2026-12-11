@@ -61,6 +61,12 @@ export interface SharePlan {
   added: string[];
   /** For each added copy note, the copy id of its parent (to place it under the parent's clone). */
   addedParent: Record<string, string>;
+  /**
+   * For each added copy note, the copy id of the nearest FOLLOWED note above it. It is the direct
+   * parent for a note added under a followed note, and further up for a note inside a new folder.
+   * It says which clone root the new note belongs to and where the sidebar dot goes.
+   */
+  addedAnchor: Record<string, string>;
   /** Clone note ids that matched and need nothing. */
   unchanged: string[];
   /** Clone note ids of rows that had no base: the first check shows every difference. */
@@ -105,7 +111,12 @@ export function buildCopyToCloneMap(rows: readonly Pick<FollowRow, "noteId" | "s
  * and no listing (offline, error) is returned in `unchecked` and keeps its state. Rows in state
  * "stopped" are never checked but still count as "has a row" for the new-note rule.
  */
-export function planFollowCheck(listings: readonly ShareListing[], rows: readonly FollowRow[]): FollowCheckPlan {
+export function planFollowCheck(
+  listings: readonly ShareListing[],
+  rows: readonly FollowRow[],
+  /** Copy ids whose clone note the person trashed or deleted. Never offered as new, and nothing under them is. */
+  dismissedCopyIds: ReadonlySet<string> = new Set()
+): FollowCheckPlan {
   const byShare = new Map<string, FollowRow[]>();
   const needsShareRoot: string[] = [];
   for (const r of rows) {
@@ -131,14 +142,14 @@ export function planFollowCheck(listings: readonly ShareListing[], rows: readonl
       unchecked.push(shareRootId);
       continue;
     }
-    const plan = planShare(listing, shareRows);
+    const plan = planShare(listing, shareRows, dismissedCopyIds);
     shares.push(plan);
     total = addCounts(total, plan.counts);
   }
   return { shares, unchecked, needsShareRoot, total };
 }
 
-function planShare(listing: ShareListing, shareRows: readonly FollowRow[]): SharePlan {
+function planShare(listing: ShareListing, shareRows: readonly FollowRow[], dismissed: ReadonlySet<string>): SharePlan {
   const base: SharePlan = {
     shareRootId: listing.shareRootId,
     state: "following",
@@ -147,6 +158,7 @@ function planShare(listing: ShareListing, shareRows: readonly FollowRow[]): Shar
     moved: [],
     added: [],
     addedParent: {},
+    addedAnchor: {},
     unchanged: [],
     noBase: [],
     counts: { ...ZERO },
@@ -177,13 +189,28 @@ function planShare(listing: ShareListing, shareRows: readonly FollowRow[]): Shar
     if (r.seenParentId !== null && copy.parent_id !== r.seenParentId) base.moved.push(r.noteId);
   }
 
-  // New upstream: live copy, no row of its own, parent is a followed (not stopped) copy.
+  // New upstream: a live copy with no row of its own, under a followed (not stopped) live copy, or
+  // under another new note, so a whole new folder arrives in one go. Parents come before children.
+  const kids = new Map<string, ListingRow[]>();
   for (const copy of listing.rows) {
-    if (copy.deleted_at !== null || rowByCopy.has(copy.id) || copy.parent_id === null) continue;
-    const parentRow = rowByCopy.get(copy.parent_id);
-    if (!parentRow || parentRow.state === "stopped") continue;
-    base.added.push(copy.id);
-    base.addedParent[copy.id] = copy.parent_id;
+    if (copy.deleted_at !== null || rowByCopy.has(copy.id) || dismissed.has(copy.id) || copy.parent_id === null) continue;
+    const list = kids.get(copy.parent_id) ?? [];
+    list.push(copy);
+    kids.set(copy.parent_id, list);
+  }
+  const queue: Array<{ copyId: string; anchor: string }> = [];
+  for (const r of shareRows) {
+    const own = copies.get(r.sourceNoteId);
+    if (r.state !== "stopped" && own && own.deleted_at === null) queue.push({ copyId: r.sourceNoteId, anchor: r.sourceNoteId });
+  }
+  while (queue.length > 0) {
+    const { copyId, anchor } = queue.shift() as { copyId: string; anchor: string };
+    for (const kid of kids.get(copyId) ?? []) {
+      base.added.push(kid.id);
+      base.addedParent[kid.id] = copyId;
+      base.addedAnchor[kid.id] = anchor;
+      queue.push({ copyId: kid.id, anchor });
+    }
   }
 
   base.counts = {

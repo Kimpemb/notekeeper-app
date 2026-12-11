@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 import type { NoteDiffSummary } from "@/features/sharing/lib/publishDiff";
 import {
+  addNewButton,
+  addResultLines,
   applyButton,
   checkedAgo,
   chipTooltip,
@@ -129,5 +131,31 @@ describe("publishedAgo (display only)", () => {
     expect(chipTooltip("Published 3 hours ago", "Checked just now")).toBe("Published 3 hours ago · Checked just now");
     expect(chipTooltip(null, "Checked just now")).toBe("Checked just now");
     expect(chipTooltip(null, null)).toBe("");
+  });
+});
+
+
+describe("adding new notes", () => {
+  it("names the button with a plural", () => {
+    expect(addNewButton(1)).toBe("Add 1 new note");
+    expect(addNewButton(3)).toBe("Add 3 new notes");
+  });
+  it("reports what was added, skipped and failed, leaving empty parts out", () => {
+    expect(addResultLines({ added: 2, skippedNoParent: 0, failed: 0 })).toEqual(["Added 2 new notes."]);
+    expect(addResultLines({ added: 1, skippedNoParent: 0, failed: 0 })).toEqual(["Added 1 new note."]);
+    expect(addResultLines({ added: 0, skippedNoParent: 1, failed: 0 })).toEqual([
+      "No new notes were added.",
+      "1 new note skipped because the note it belongs under is not in your notes.",
+    ]);
+    expect(addResultLines({ added: 3, skippedNoParent: 2, failed: 1 })).toEqual([
+      "Added 3 new notes.",
+      "2 new notes skipped because the notes they belong under are not in your notes.",
+      "1 new note could not be added.",
+    ]);
+  });
+  it("says which updates wait for the new notes", () => {
+    const base = { updated: 0, skippedOpen: 0, skippedBusy: 0, mergeFailed: 0 };
+    expect(resultLines({ ...base, waitingForNew: 1 })).toEqual(["No notes were updated.", "1 note will update after you add the new notes."]);
+    expect(resultLines({ ...base, updated: 2, waitingForNew: 2 })).toEqual(["Updated 2 notes.", "2 notes will update after you add the new notes."]);
   });
 });

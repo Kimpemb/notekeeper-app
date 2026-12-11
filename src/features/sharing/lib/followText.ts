@@ -88,6 +88,33 @@ export function chipTooltip(published: string | null, checked: string | null): s
 }
 
 export const GROUP_NEW = "New in the source";
+export const NEW_HINT = "New notes are added under the matching note in your copy. Nothing you already have is changed.";
+export const addNewButton = (n: number): string => `Add ${noun(n, "new note", "new notes")}`;
+export const ADD_FAILED = "Couldn't add the new notes. Check your connection and try again.";
+
+export interface AddOutcomeText {
+  added: number;
+  /** New notes whose place in your notes is gone (the note they belong under was trashed or is no longer followed). */
+  skippedNoParent: number;
+  /** New notes that could not be saved or read. */
+  failed: number;
+}
+
+/** The result of adding new notes, in plain lines. Empty parts are left out. */
+export function addResultLines(o: AddOutcomeText): string[] {
+  const lines: string[] = [];
+  if (o.added > 0) lines.push(`Added ${noun(o.added, "new note", "new notes")}.`);
+  else lines.push("No new notes were added.");
+  if (o.skippedNoParent > 0) {
+    lines.push(
+      o.skippedNoParent === 1
+        ? "1 new note skipped because the note it belongs under is not in your notes."
+        : `${o.skippedNoParent} new notes skipped because the notes they belong under are not in your notes.`
+    );
+  }
+  if (o.failed > 0) lines.push(`${noun(o.failed, "new note", "new notes")} could not be added.`);
+  return lines;
+}
 export const GROUP_REMOVED = "Removed from the source";
 export const GROUP_MOVED = "Moved in the source";
 export const GROUP_DIFFERENT = "Different from the source";
@@ -138,6 +165,8 @@ export interface FollowOutcomeText {
   writeFailed?: number;
   /** Notes where the person chose "Keep mine" and nothing needed writing (T2.6). */
   keptMine?: number;
+  /** Notes held back because their source text links to a new note that has not been added yet (T2.7a). */
+  waitingForNew?: number;
 }
 
 /** The result of an apply, in plain lines. Empty parts are left out. */
@@ -150,6 +179,7 @@ export function resultLines(o: FollowOutcomeText): string[] {
   if (o.skippedBusy > 0) lines.push(`${noun(o.skippedBusy, "note", "notes")} skipped because ${o.skippedBusy === 1 ? "it is" : "they are"} busy. Try again in a moment.`);
   if (o.mergeFailed > 0) lines.push(`${noun(o.mergeFailed, "note", "notes")} could not be merged and ${o.mergeFailed === 1 ? "was" : "were"} left as ${o.mergeFailed === 1 ? "it was" : "they were"}.`);
   if (o.needsReview) lines.push(`${noun(o.needsReview, "note needs", "notes need")} your decision and ${o.needsReview === 1 ? "was" : "were"} left as ${o.needsReview === 1 ? "it was" : "they were"}.`);
+  if (o.waitingForNew) lines.push(`${noun(o.waitingForNew, "note", "notes")} will update after you add the new notes.`);
   if (o.writeFailed) lines.push(`${noun(o.writeFailed, "note", "notes")} could not be saved and ${o.writeFailed === 1 ? "was" : "were"} left as ${o.writeFailed === 1 ? "it was" : "they were"}.`);
   return lines;
 }

@@ -208,3 +208,24 @@ describe("pickFollowRoot", () => {
     expect(pickFollowRoot(null, [], new Map())).toBeNull();
   });
 });
+
+
+describe("new notes inside a new folder", () => {
+  const rs = [row("c-root", "root", "c-root"), row("c-a", "a", "c-root")];
+  const plan = planFollowCheck(
+    [{ shareRootId: "S", rows: [cp("root", 3), cp("a", 3, { parent_id: "root" }), cp("folder", 1, { parent_id: "a" }), cp("kid", 1, { parent_id: "folder" })] }],
+    rs
+  );
+  it("counts every new note for the clone root and puts the dot on the followed note above them", () => {
+    const v = buildRootViews(rs, plan, {});
+    expect(v.get("c-root")).toMatchObject({ state: "updates", updates: 2, counts: { added: 2 } });
+    expect([...dotRoots(rs, plan).keys()]).toEqual(["c-a"]);
+  });
+  it("lists every new note under the clone root in the dialog", () => {
+    const g = groupForDialog("c-root", [], plan, rs, { folder: "Folder", kid: "Kid" }, (id) => id);
+    expect(g.added).toEqual([
+      { copyId: "folder", title: "Folder" },
+      { copyId: "kid", title: "Kid" },
+    ]);
+  });
+});

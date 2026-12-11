@@ -93,7 +93,7 @@ export function buildRootViews(
     for (const id of sp.changed) bump(rowByNote.get(id)?.cloneRootId, "changed");
     for (const id of sp.removed) bump(rowByNote.get(id)?.cloneRootId, "removed");
     for (const id of sp.moved) bump(rowByNote.get(id)?.cloneRootId, "moved");
-    for (const copyId of sp.added) bump(rowByCopy.get(sp.addedParent[copyId])?.cloneRootId, "added");
+    for (const copyId of sp.added) bump(rowByCopy.get(sp.addedAnchor[copyId])?.cloneRootId, "added");
     if (sp.state === "paused") {
       for (const r of rows) if (r.shareRootId === sp.shareRootId) {
         const v = out.get(r.cloneRootId);
@@ -118,7 +118,7 @@ export function totalCounts(views: Iterable<RootView>): FollowCounts {
 
 /**
  * Clone note id -> its clone root, for every note the sidebar dot goes on: changed or removed
- * upstream, and the PARENT of a new upstream note (the place it would be added). Moves do not count.
+ * upstream, and the nearest followed note above a new upstream note (the place it would be added). Moves do not count.
  */
 export function dotRoots(rows: readonly LoadedFollowRow[], plan: FollowCheckPlan | null): Map<string, string> {
   const out = new Map<string, string>();
@@ -131,8 +131,8 @@ export function dotRoots(rows: readonly LoadedFollowRow[], plan: FollowCheckPlan
       if (r) out.set(id, r.cloneRootId);
     }
     for (const copyId of sp.added) {
-      const parent = rowByCopy.get(sp.addedParent[copyId]);
-      if (parent) out.set(parent.noteId, parent.cloneRootId);
+      const anchor = rowByCopy.get(sp.addedAnchor[copyId]);
+      if (anchor) out.set(anchor.noteId, anchor.cloneRootId);
     }
   }
   return out;
@@ -314,8 +314,8 @@ export function groupForDialog(
     for (const id of sp.removed) if (inRoot(id)) g.removed.push({ noteId: id, title: titleOf(id) });
     for (const id of sp.moved) if (inRoot(id)) g.moved.push({ noteId: id, title: titleOf(id) });
     for (const copyId of sp.added) {
-      const parent = rowByCopy.get(sp.addedParent[copyId]);
-      if (parent && parent.cloneRootId === rootId) g.added.push({ copyId, title: addedTitles[copyId] ?? "Untitled" });
+      const anchor = rowByCopy.get(sp.addedAnchor[copyId]);
+      if (anchor && anchor.cloneRootId === rootId) g.added.push({ copyId, title: addedTitles[copyId] ?? "Untitled" });
     }
   }
   g.empty = !(g.updated.length || g.both.length || g.decide.length || g.details.length || g.added.length || g.removed.length || g.moved.length);

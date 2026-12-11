@@ -20,6 +20,7 @@ import {
   GROUP_DIFFERENT,
   GROUP_MOVED,
   GROUP_NEW,
+  NEW_HINT,
   GROUP_REMOVED,
   LOADING_UPDATES,
   NO_SAFE_UPDATES,
@@ -28,6 +29,7 @@ import {
   PAUSED_LINE,
   REMOVED_ROW,
   UPDATES_FAILED,
+  addNewButton,
   applyButton,
   checkedAgo,
   chipTooltip,
@@ -172,7 +174,18 @@ export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: ()
             )}
             {groups.added.length > 0 && (
               <Group title={GROUP_NEW}>
+                <p className={`${CARD_ROW} text-xs text-idemora-text-muted`}>{NEW_HINT}</p>
                 {groups.added.map((a) => <div key={a.copyId} className={CARD_ROW}><span className="text-sm text-idemora-text-normal truncate">{a.title}</span></div>)}
+                <div className={`${CARD_ROW} justify-end`}>
+                  <button
+                    type="button"
+                    disabled={paused || checking || applying}
+                    onClick={() => void useFollowStore.getState().addNew(rootId)}
+                    className={btn("secondary", "sm")}
+                  >
+                    {addNewButton(groups.added.length)}
+                  </button>
+                </div>
               </Group>
             )}
             {groups.removed.length > 0 && (
@@ -212,7 +225,7 @@ export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: ()
           </div>
 
           <div className={DIALOG_FOOTER}>
-            {!loading && !paused && groups.safeCount === 0 && !groups.empty && (
+            {!loading && !paused && groups.safeCount === 0 && groups.updated.length + groups.both.length + groups.decide.length + groups.details.length > 0 && (
               <p className="mr-auto text-xs text-idemora-text-muted">{NO_SAFE_UPDATES}</p>
             )}
             <button type="button" onClick={onClose} className={btn("secondary")}>Close</button>
