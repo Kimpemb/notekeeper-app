@@ -29,6 +29,16 @@ export const SIDE_LABEL: Record<RecoverSide, string> = {
   theirs: "The other device's version",
 };
 
+/** A follow backup is not about two devices: it holds the clone and the source's text. */
+const FOLLOW_SIDE_LABEL: Record<RecoverSide, string> = {
+  mine: "Your version before the update",
+  theirs: "The source's version",
+};
+
+export function backupSideLabel(kind: string, side: RecoverSide): string {
+  return (kind === "follow" ? FOLLOW_SIDE_LABEL : SIDE_LABEL)[side];
+}
+
 /** First text lines of a document, joined and cut to a short single-line preview. */
 export function previewText(content: string, max = PREVIEW_MAX_CHARS): string {
   const joined = contentToLines(content)
@@ -64,7 +74,7 @@ export function describeBackup(row: BackupRow): BackupView {
     const content = data?.content ?? "";
     return {
       side,
-      label: SIDE_LABEL[side],
+      label: backupSideLabel(row.kind, side),
       title: (data?.title ?? "").trim() === "" ? "Untitled" : (data?.title ?? ""),
       preview: previewText(content),
       keptMetadata: data?.meta != null,

@@ -174,3 +174,13 @@ describe("describeRecoverOutcome", () => {
     expect(o.changed).toBe(true);
   });
 });
+
+describe("side labels", () => {
+  it("names the source, not another device, on a follow backup", () => {
+    expect(describeBackup(row({ kind: "follow" })).sides.map((s) => s.label)).toEqual(["Your version before the update", "The source's version"]);
+  });
+
+  it("keeps the device wording on a sync backup", () => {
+    expect(describeBackup(row()).sides.map((s) => s.label)).toEqual(["This device's version", "The other device's version"]);
+  });
+});
