@@ -26,8 +26,10 @@ import { fetchHandles, loadFollowRows, loadForkNotes, loadRootDifferences, loadS
 import type { DifferenceList } from "@/features/sharing/lib/followDifferences";
 import { applySafeUpdates } from "@/features/sharing/lib/followApply";
 import { addNewNotes } from "@/features/sharing/lib/followAdd";
+import { resolveRemoved } from "@/features/sharing/lib/followRemoved";
+import type { RemovedChoice } from "@/features/sharing/lib/followRemovedCore";
 import type { FollowChoice } from "@/features/sharing/lib/followApplyCore";
-import { ADD_FAILED, APPLY_FAILED, addResultLines, resultLines } from "@/features/sharing/lib/followText";
+import { ADD_FAILED, APPLY_FAILED, REMOVED_FAILED, addResultLines, removedResultLines, resultLines } from "@/features/sharing/lib/followText";
 
 export interface DiffState {
   status: "loading" | "ready" | "error";
@@ -73,6 +75,8 @@ interface FollowStore {
   applyChoice: (cloneRootId: string, noteId: string, choice: FollowChoice) => Promise<void>;
   /** T2.7a: adds the new upstream notes of one clone root, then checks again. */
   addNew: (cloneRootId: string) => Promise<void>;
+  /** T2.7b: keeps (stops following) or trashes the given notes the source removed, then checks again. */
+  resolveRemoved: (cloneRootId: string, noteIds: string[], choice: RemovedChoice) => Promise<void>;
 }
 
 function derive(rows: LoadedFollowRow[], forks: ForkNote[], plan: FollowCheckPlan | null, published: Record<string, string | number | null>) {
@@ -256,6 +260,24 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
       applyResults: { ...s.applyResults, [cloneRootId]: res.ok ? addResultLines(res.outcome) : [ADD_FAILED] },
     }));
 
+    await settle(cloneRootId);
+  },
+
+  resolveRemoved: async (cloneRootId, noteIds, choice) => {
+    const { plan, applying } = get();
+    if (!plan || applying || noteIds.length === 0) return;
+    const removedIds = new Set(plan.shares.flatMap((sp) => sp.removed));
+    set({ applying: true });
+    const res = await resolveRemoved({
+      cloneRootId,
+      requests: noteIds.map((noteId) => ({ noteId, choice })),
+      removedIds,
+      beforeTrash: closeOpenNotes, // the button said "Close it and move to trash"
+    });
+    set((s) => ({
+      applying: false,
+      applyResults: { ...s.applyResults, [cloneRootId]: res.ok ? removedResultLines(res.outcome) : [REMOVED_FAILED] },
+    }));
     await settle(cloneRootId);
   },
 }));

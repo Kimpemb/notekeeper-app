@@ -32,6 +32,11 @@ export const PAUSED_LINE = "The source isn't shared with you right now. Your not
 export const REMOVED_ROW = "Removed from the source. Your copy is kept.";
 export const MOVED_ROW = "Moved in the source";
 export const EDITED_BY_YOU = "You've edited this";
+export const KEEP_MY_COPY = "Keep my copy";
+export const KEEP_ALL = "Keep all";
+export const MOVE_TO_TRASH = "Move to trash";
+export const CLOSE_AND_TRASH = "Close it and move to trash";
+export const REMOVED_HINT = "Keeping stops following that note. Move to trash can be undone from the trash.";
 export const FIRST_CHECK_LINE = "This is the first check for this clone, so every difference is shown for you to decide.";
 export const OPEN_IN_TAB = "Open in a tab. Close it to update.";
 export const CLOSE_AND_APPLY = "Close it and apply";
@@ -189,3 +194,27 @@ export function resultLines(o: FollowOutcomeText): string[] {
 
 export const APPLY_FAILED = "Couldn't update. Check your connection and try again.";
 export const NO_SAFE_UPDATES = "No updates can be applied without a decision.";
+
+export interface RemovedOutcomeText {
+  kept: number;
+  trashed: number;
+  /** Notes skipped because another process is using them. */
+  busy: number;
+  /** Notes that could not be updated. */
+  failed: number;
+  /** Notes that were no longer in the removed list when the choice ran. */
+  ignored: number;
+}
+
+/** The result of a choice about removed notes, in plain lines. Empty parts are left out. */
+export function removedResultLines(o: RemovedOutcomeText): string[] {
+  const lines: string[] = [];
+  if (o.kept > 0) lines.push(`Kept ${noun(o.kept, "note", "notes")}. ${o.kept === 1 ? "It" : "They"} will not be checked again.`);
+  if (o.trashed > 0) lines.push(`Moved ${noun(o.trashed, "note", "notes")} to the trash.`);
+  if (o.busy > 0) lines.push(`${noun(o.busy, "note", "notes")} skipped because ${o.busy === 1 ? "it is" : "they are"} busy. Try again in a moment.`);
+  if (o.failed > 0) lines.push(`${noun(o.failed, "note", "notes")} could not be updated and ${o.failed === 1 ? "was" : "were"} left as ${o.failed === 1 ? "it was" : "they were"}.`);
+  if (lines.length === 0) lines.push("Nothing changed.");
+  return lines;
+}
+
+export const REMOVED_FAILED = "Couldn't save your choice. Try again.";

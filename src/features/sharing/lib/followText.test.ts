@@ -1,6 +1,6 @@
 // src/features/sharing/lib/followText.test.ts
 import { describe, expect, it } from "vitest";
-import { openNotesHint } from "@/features/sharing/lib/followText";
+import { openNotesHint, removedResultLines } from "@/features/sharing/lib/followText";
 import type { NoteDiffSummary } from "@/features/sharing/lib/publishDiff";
 import {
   addNewButton,
@@ -165,5 +165,20 @@ describe("openNotesHint", () => {
   it("singular and plural", () => {
     expect(openNotesHint(1)).toBe("1 note is open, so it would be skipped.");
     expect(openNotesHint(3)).toBe("3 notes are open, so they would be skipped.");
+  });
+});
+
+describe("removedResultLines", () => {
+  const z = { kept: 0, trashed: 0, busy: 0, failed: 0, ignored: 0 };
+  it("words keep and trash with plurals", () => {
+    expect(removedResultLines({ ...z, kept: 1 })).toEqual(["Kept 1 note. It will not be checked again."]);
+    expect(removedResultLines({ ...z, kept: 2, trashed: 1 })).toEqual(["Kept 2 notes. They will not be checked again.", "Moved 1 note to the trash."]);
+  });
+  it("reports busy and failed notes, and says so when nothing changed", () => {
+    expect(removedResultLines({ ...z, busy: 1, failed: 2 })).toEqual([
+      "1 note skipped because it is busy. Try again in a moment.",
+      "2 notes could not be updated and were left as they were.",
+    ]);
+    expect(removedResultLines(z)).toEqual(["Nothing changed."]);
   });
 });

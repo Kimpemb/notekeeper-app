@@ -4,7 +4,7 @@
 // of what changed in the source, and a slide-in screen for one note. Nothing changes without a
 // click: "Apply safe updates" (T2.5) and the one choice per note (T2.6). Grouped as the spec says:
 // Updated in the source, Changed in both places, Needs your decision, Title or tags changed, New in the source, Removed from the source,
-// Moved in the source.
+// Moved in the source. Removed notes: Keep my copy (stops following it) or Move to trash (T2.7b).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
@@ -13,7 +13,12 @@ import { useUIStore } from "@/features/ui/store/useUIStore";
 import { useFollowStore } from "@/features/sharing/store/useFollowStore";
 import { CARD, CARD_ROW, DIALOG_BODY, DIALOG_CARD_FIXED, DIALOG_FOOTER, DIALOG_HEADER, INFO_BOX, PANE, ROW_ACTION, SECTION_LABEL, WARNING_BOX, btn, chip } from "@/features/sharing/lib/shareStyles";
 import {
+  CLOSE_AND_TRASH,
   CLOSE_AND_UPDATE,
+  KEEP_ALL,
+  KEEP_MY_COPY,
+  MOVE_TO_TRASH,
+  REMOVED_HINT,
   openNotesHint,
   CHECK_NOW,
   COULDNT_CHECK,
@@ -127,6 +132,8 @@ export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: ()
   const paused = view?.state === "paused";
   const loading = !paused && (diffState === undefined || diffState.status === "loading") && (view?.counts.changed ?? 0) > 0;
   const noteOpen = openDiff !== null;
+  // Removed notes the person has edited since the last update: told apart so trashing is a clear choice.
+  const editedIds = useMemo(() => new Set((differences?.items ?? []).map((x) => x.noteId)), [differences]);
   // Safe notes that are open in a tab: apply skips them, so offer to close them and update.
   const openTabIds = useUIStore((st) => [...st.tabs, ...st.pane2Tabs].map((t) => t.noteId).join("|"));
   const activeNoteId = useNoteStore((st) => st.activeNoteId);
@@ -197,14 +204,44 @@ export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: ()
             )}
             {groups.removed.length > 0 && (
               <Group title={GROUP_REMOVED}>
+                <p className={`${CARD_ROW} text-xs text-idemora-text-muted`}>{REMOVED_HINT}</p>
                 {groups.removed.map((r) => (
                   <div key={r.noteId} className={CARD_ROW}>
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm text-idemora-text-normal truncate">{r.title}</span>
                       <span className="block text-xs text-idemora-text-muted">{REMOVED_ROW}</span>
                     </span>
+                    {editedIds.has(r.noteId) && <span className={chip("neutral")}>{EDITED_BY_YOU}</span>}
+                    <button
+                      type="button"
+                      disabled={paused || checking || applying}
+                      onClick={() => void useFollowStore.getState().resolveRemoved(rootId, [r.noteId], "keep")}
+                      className={btn("secondary", "sm")}
+                    >
+                      {KEEP_MY_COPY}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={paused || checking || applying}
+                      onClick={() => void useFollowStore.getState().resolveRemoved(rootId, [r.noteId], "trash")}
+                      className={btn("ghost", "sm")}
+                    >
+                      {openTabIds.split("|").includes(r.noteId) || activeNoteId === r.noteId ? CLOSE_AND_TRASH : MOVE_TO_TRASH}
+                    </button>
                   </div>
                 ))}
+                {groups.removed.length > 1 && (
+                  <div className={`${CARD_ROW} justify-end`}>
+                    <button
+                      type="button"
+                      disabled={paused || checking || applying}
+                      onClick={() => void useFollowStore.getState().resolveRemoved(rootId, groups.removed.map((r) => r.noteId), "keep")}
+                      className={btn("secondary", "sm")}
+                    >
+                      {KEEP_ALL}
+                    </button>
+                  </div>
+                )}
               </Group>
             )}
             {groups.moved.length > 0 && (
