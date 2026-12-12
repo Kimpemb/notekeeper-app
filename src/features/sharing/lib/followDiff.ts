@@ -134,3 +134,36 @@ export function isSafeUpdate(summary: NoteDiffSummary, details?: DetailsDecision
 export function isClearable(summary: NoteDiffSummary, details: DetailsDecision): boolean {
   return (summary.status === "unchanged" || summary.status === "copy_only") && !detailsDiffer(details);
 }
+
+// ── Untouched notes take the source exactly ────────────────────────────────────────────────────
+
+function canon(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(canon);
+  if (v !== null && typeof v === "object") {
+    const o: Record<string, unknown> = {};
+    for (const k of Object.keys(v as Record<string, unknown>).sort()) o[k] = canon((v as Record<string, unknown>)[k]);
+    return o;
+  }
+  return v;
+}
+
+function sameDoc(a: string, b: string): boolean {
+  if (a === b) return true;
+  try {
+    return JSON.stringify(canon(JSON.parse(a))) === JSON.stringify(canon(JSON.parse(b)));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when the clone has no edits of its own since the stored base (mine equals base) and the
+ * source now reads differently. Then the right result is the source's text exactly: a block-by-block
+ * merge cannot place nodes that have no block id (block references, sub-pages, old placeholders), so
+ * it would leave stray lines and shifted positions. Nothing of the cloner's is lost, because mine is
+ * what the base already holds. With no base this is false (never guess).
+ */
+export function sourceReplacesUntouched(baseContent: string | null, mineContent: string, theirsContent: string): boolean {
+  if (baseContent === null) return false;
+  return sameDoc(baseContent, mineContent) && !sameDoc(theirsContent, mineContent);
+}

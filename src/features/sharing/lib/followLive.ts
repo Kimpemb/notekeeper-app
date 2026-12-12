@@ -23,7 +23,7 @@ import {
   type ListingRow,
   type ShareListing,
 } from "@/features/sharing/lib/followCore";
-import { decideDetails, detailsDiffer, diffFollow, isClearable, isSafeUpdate, type NoteDetails } from "@/features/sharing/lib/followDiff";
+import { decideDetails, detailsDiffer, diffFollow, isClearable, isSafeUpdate, sourceReplacesUntouched, type NoteDetails } from "@/features/sharing/lib/followDiff";
 import { noteDifference, sortDifferences, type DifferenceList, type NoteDifference } from "@/features/sharing/lib/followDifferences";
 import {
   blockChanges,
@@ -383,7 +383,8 @@ export async function loadShareDiffs(
       const baseDetails: NoteDetails | null = hasBase ? { title: b?.base_title ?? "", tags: b?.base_tags ?? null, frontmatter: b?.base_frontmatter ?? null } : null;
       const details = decideDetails(baseDetails, theirsDetails, mineDetails);
 
-      const d = diffFollow(baseMap, await blockMapFromContent(theirsContent), await blockMapFromContent(mine.content), detailsDiffer(details));
+      const wholesale = sourceReplacesUntouched(hasBase ? (b!.base_content as string) : null, mine.content, theirsContent);
+      const d = diffFollow(baseMap, await blockMapFromContent(theirsContent), await blockMapFromContent(mine.content), detailsDiffer(details) || wholesale);
       diffs.push({
         noteId: r.noteId,
         title: mine.title.trim() || "Untitled",

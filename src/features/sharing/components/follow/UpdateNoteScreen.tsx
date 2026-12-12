@@ -15,7 +15,7 @@ import {
   FIRST_CHECK_LINE,
   KEEP_MINE,
   KEEP_MINE_HINT,
-  OPEN_IN_TAB,
+  CLOSE_AND_APPLY,
   TAKE_SOURCE,
   TAKE_SOURCE_HINT,
   statusLabel,
@@ -99,11 +99,10 @@ export function UpdateNoteScreen({
         )}
       </div>
       <div className={DIALOG_FOOTER}>
-        {decide && isOpen && <p className="mr-auto text-xs text-idemora-text-muted">{OPEN_IN_TAB}</p>}
         <button type="button" onClick={onBack} disabled={applying} className={btn("secondary")}>Back</button>
         {decide && (
-          <button type="button" disabled={isOpen || applying} onClick={() => onApply(choice)} className={btn("primary")}>
-            {applying ? "Updating\u2026" : APPLY_TO_NOTE}
+          <button type="button" disabled={applying} onClick={() => onApply(choice)} className={btn("primary")}>
+            {applying ? "Updating\u2026" : isOpen ? CLOSE_AND_APPLY : APPLY_TO_NOTE}
           </button>
         )}
       </div>

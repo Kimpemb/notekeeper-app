@@ -1,5 +1,6 @@
 // src/features/sharing/lib/followText.test.ts
 import { describe, expect, it } from "vitest";
+import { openNotesHint } from "@/features/sharing/lib/followText";
 import type { NoteDiffSummary } from "@/features/sharing/lib/publishDiff";
 import {
   addNewButton,
@@ -157,5 +158,12 @@ describe("adding new notes", () => {
     const base = { updated: 0, skippedOpen: 0, skippedBusy: 0, mergeFailed: 0 };
     expect(resultLines({ ...base, waitingForNew: 1 })).toEqual(["No notes were updated.", "1 note will update after you add the new notes."]);
     expect(resultLines({ ...base, updated: 2, waitingForNew: 2 })).toEqual(["Updated 2 notes.", "2 notes will update after you add the new notes."]);
+  });
+});
+
+describe("openNotesHint", () => {
+  it("singular and plural", () => {
+    expect(openNotesHint(1)).toBe("1 note is open, so it would be skipped.");
+    expect(openNotesHint(3)).toBe("3 notes are open, so they would be skipped.");
   });
 });

@@ -7,10 +7,14 @@
 import { create } from "zustand";
 import { useSyncStore } from "@/features/sync/store/useSyncStore";
 import { useUIStore } from "@/features/ui/store/useUIStore";
+import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { isNoteOpen } from "@/features/sync/lib/pullFromHostedSync";
+import { waitForEditorsClosed } from "@/features/editor/lib/pendingSaves";
 import type { FollowCheckPlan } from "@/features/sharing/lib/followCore";
 import { shouldRun, type CheckTrigger } from "@/features/sharing/lib/followSchedule";
 import {
   buildRootViews,
+  dotAncestors,
   dotRoots,
   untrackedTops,
   type ForkNote,
@@ -39,6 +43,8 @@ interface FollowStore {
   views: Map<string, RootView>;
   /** Clone note id -> clone root, for the sidebar dot. */
   dots: Map<string, string>;
+  /** Note id -> clone root, for notes above a dotted note: shown only while that note is collapsed. */
+  ancestorDots: Map<string, string>;
   /** Cloned notes with no follow row, by id (the plain "Cloned from" chip). */
   untracked: Map<string, ForkNote>;
   handles: Record<string, string | null>;
@@ -62,7 +68,7 @@ interface FollowStore {
   /** T2.6b: reads the local differences of one clone root. Never writes. */
   loadDifferences: (cloneRootId: string) => Promise<void>;
   /** T2.5: applies the safe updates of one clone root, then checks again. */
-  applySafe: (cloneRootId: string) => Promise<void>;
+  applySafe: (cloneRootId: string, closeOpen?: boolean) => Promise<void>;
   /** T2.6: applies the person's one choice to one note that needs a decision, then checks again. */
   applyChoice: (cloneRootId: string, noteId: string, choice: FollowChoice) => Promise<void>;
   /** T2.7a: adds the new upstream notes of one clone root, then checks again. */
@@ -70,9 +76,12 @@ interface FollowStore {
 }
 
 function derive(rows: LoadedFollowRow[], forks: ForkNote[], plan: FollowCheckPlan | null, published: Record<string, string | number | null>) {
+  const dots = dotRoots(rows, plan);
+  const parents = new Map(useNoteStore.getState().notes.map((n) => [n.id, n.parent_id]));
   return {
     views: buildRootViews(rows, plan, published),
-    dots: dotRoots(rows, plan),
+    dots,
+    ancestorDots: dotAncestors(dots, (id) => parents.get(id) ?? null),
     untracked: new Map(untrackedTops(forks, rows).map((f) => [f.id, f])),
   };
 }
@@ -85,6 +94,7 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
   addedTitles: {},
   views: new Map(),
   dots: new Map(),
+  ancestorDots: new Map(),
   untracked: new Map(),
   handles: {},
   checking: false,
@@ -195,7 +205,7 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
     if (list) set((s) => ({ differences: { ...s.differences, [cloneRootId]: list } }));
   },
 
-  applySafe: async (cloneRootId) => {
+  applySafe: async (cloneRootId, closeOpen = false) => {
     const { plan, rows, applying } = get();
     if (!plan || applying) return;
     const byNote = new Map(rows.map((r) => [r.noteId, r]));
@@ -205,6 +215,7 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
     if (targets.length === 0) return;
 
     set({ applying: true });
+    if (closeOpen) await closeOpenNotes(targets.flatMap((t) => t.noteIds));
     const res = await applySafeUpdates(targets);
     set((s) => ({
       applying: false,
@@ -219,6 +230,7 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
     const row = rows.find((r) => r.noteId === noteId && r.cloneRootId === cloneRootId && r.state === "following");
     if (!row?.shareRootId || applying) return;
     set({ applying: true });
+    await closeOpenNotes([noteId]); // the button said "Close it and apply"
     const pendingNewCopyIds = get().plan?.shares.find((sp) => sp.shareRootId === row.shareRootId)?.added ?? [];
     const res = await applySafeUpdates([{ shareRootId: row.shareRootId, noteIds: [noteId], choices: { [noteId]: choice }, pendingNewCopyIds }]);
     set((s) => ({
@@ -247,6 +259,16 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
     await settle(cloneRootId);
   },
 }));
+
+/** Closes the tabs of the given notes (when open) and waits for their editors to unmount, so the apply can write them. */
+async function closeOpenNotes(noteIds: string[]): Promise<void> {
+  const open = noteIds.filter((id) => isNoteOpen(id));
+  if (open.length === 0) return;
+  useUIStore.getState().closeTabsForNotes(new Set(open));
+  const note = useNoteStore.getState();
+  if (note.activeNoteId && open.includes(note.activeNoteId)) useNoteStore.setState({ activeNoteId: null });
+  await Promise.all(open.map((id) => waitForEditorsClosed(id, 3000)));
+}
 
 /** After an apply: look again. The base moved, so what was applied no longer counts as changed. */
 async function settle(cloneRootId: string): Promise<void> {

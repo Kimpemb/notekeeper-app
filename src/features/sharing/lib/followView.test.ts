@@ -1,5 +1,6 @@
 // src/features/sharing/lib/followView.test.ts
 import { describe, expect, it } from "vitest";
+import { dotAncestors } from "@/features/sharing/lib/followView";
 import type { BlockDiffResult } from "@/features/notes/lib/threeWayDiff";
 import { planFollowCheck, type ListingRow } from "@/features/sharing/lib/followCore";
 import {
@@ -227,5 +228,30 @@ describe("new notes inside a new folder", () => {
       { copyId: "folder", title: "Folder" },
       { copyId: "kid", title: "Kid" },
     ]);
+  });
+});
+
+describe("dotAncestors", () => {
+  const parents: Record<string, string | null> = { top: null, mid: "top", leaf: "mid", other: "top" };
+  const parentOf = (id: string) => parents[id] ?? null;
+
+  it("marks every note above a dotted note with its clone root", () => {
+    const out = dotAncestors(new Map([["leaf", "R"]]), parentOf);
+    expect([...out.entries()].sort()).toEqual([["mid", "R"], ["top", "R"]]);
+  });
+
+  it("leaves out a note that already has its own dot", () => {
+    const out = dotAncestors(new Map([["leaf", "R"], ["mid", "R"]]), parentOf);
+    expect([...out.keys()]).toEqual(["top"]);
+  });
+
+  it("a parent loop does not hang", () => {
+    const loop: Record<string, string> = { a: "b", b: "a" };
+    const out = dotAncestors(new Map([["a", "R"]]), (id) => loop[id] ?? null);
+    expect(out.has("b")).toBe(true);
+  });
+
+  it("no dots, no ancestors", () => {
+    expect(dotAncestors(new Map(), parentOf).size).toBe(0);
   });
 });

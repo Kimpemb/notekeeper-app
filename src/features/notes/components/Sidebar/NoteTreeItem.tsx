@@ -192,6 +192,8 @@ export function NoteTreeItem({
   const sharedPeople = useShareMarkerStore((s) => s.marks.get(noteId));
   // Tier 2: the clone root this note follows, when the source has updates for it (the blue dot).
   const followRoot = useFollowStore((s) => s.dots.get(noteId));
+  // A collapsed note shows the dot too when a note inside it has an update, so it is not hidden.
+  const followRootInside = useFollowStore((s) => s.ancestorDots.get(noteId));
   const [focusedItem, setFocusedItem] = useState<ContextItemId>("new-sub-note");
   
   // ─── Group picker state ───────────────────────────────────────────────────
@@ -586,10 +588,10 @@ export function NoteTreeItem({
                 </svg>
               </span>
             ))}
-            {followRoot !== undefined && (
+            {(followRoot ?? (isExpanded ? undefined : followRootInside)) !== undefined && (
               <button
                 type="button"
-                onClick={(e) => { e.stopPropagation(); useFollowStore.getState().openDialog(followRoot); }}
+                onClick={(e) => { e.stopPropagation(); useFollowStore.getState().openDialog((followRoot ?? followRootInside) as string); }}
                 title={DOT_TOOLTIP}
                 aria-label={`${DOT_TOOLTIP}. Open updates.`}
                 className="shrink-0 w-4 h-4 flex items-center justify-center rounded cursor-pointer opacity-90 hover:opacity-100 hover:bg-black/[0.08] dark:hover:bg-white/[0.1] transition-all duration-100"

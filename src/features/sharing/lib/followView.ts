@@ -139,6 +139,23 @@ export function dotRoots(rows: readonly LoadedFollowRow[], plan: FollowCheckPlan
 }
 
 /**
+ * Notes above a dotted note, for the dot a COLLAPSED row shows so an update inside it is not hidden.
+ * Note id -> the clone root to open. A note that already has its own dot is left out. `parentOf`
+ * gives a note's parent id (null at the top). Cycle-safe and bounded.
+ */
+export function dotAncestors(dots: ReadonlyMap<string, string>, parentOf: (id: string) => string | null): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [id, root] of dots) {
+    let cur = parentOf(id);
+    for (let i = 0; cur !== null && i < 60; i++) {
+      if (!dots.has(cur) && !out.has(cur)) out.set(cur, root);
+      cur = parentOf(cur);
+    }
+  }
+  return out;
+}
+
+/**
  * Cloned notes that are the top of their cloned part, have no follow row, and so show the plain
  * "Cloned from @handle" chip (a regenerated clone, or one made before Tier 2).
  */

@@ -198,5 +198,40 @@ describe("planApplyNote with a choice (T2.6)", () => {
     expect(p.kind).toBe("rebase_only");
     if (p.kind === "rebase_only") expect(p.base).toBeNull();
   });
+
+  describe("untouched clone takes the source exactly", () => {
+    const ref = { type: "blockRef", attrs: { sourceNoteId: "n1", blockId: "n1-fts-0", snapshot: "x" } };
+    const placeholder = { type: "paragraph", content: [{ type: "text", text: "[Reference to a note that is not shared]" }] };
+
+    it("old placeholder is replaced by the reference, no stray line, same order", async () => {
+      const base = doc(para("a", "A"), placeholder, para("c", "C"));
+      const theirs = doc(para("a", "A"), ref, para("c", "C2"));
+      const p = await planApplyNote(input({ base, theirs, mine: base }));
+      expect(p.kind).toBe("write");
+      if (p.kind === "write") expect(p.content).toBe(theirs);
+    });
+
+    it("a change that only touches nodes without block ids is still applied", async () => {
+      const base = doc(para("a", "A"), para("c", "C"));
+      const theirs = doc(para("a", "A"), ref, para("c", "C"));
+      const p = await planApplyNote(input({ base, theirs, mine: base }));
+      expect(p.kind).toBe("write");
+      if (p.kind === "write") expect(p.content).toBe(theirs);
+    });
+
+    it("the clone has its own edit: the block merge is used, the edit is kept", async () => {
+      const base = doc(para("a", "A"), para("c", "C"));
+      const theirs = doc(para("a", "A2"), para("c", "C"));
+      const mine = doc(para("a", "A"), para("c", "C mine"));
+      const p = await planApplyNote(input({ base, theirs, mine }));
+      expect(p.kind).toBe("write");
+      if (p.kind === "write") expect(texts(p.content as string)).toEqual(["A2", "C mine"]);
+    });
+
+    it("no stored base: never taken wholesale", async () => {
+      const theirs = doc(para("a", "A2"), para("c", "C"));
+      expect((await planApplyNote(input({ base: null, theirs, mine: doc(para("a", "A"), para("c", "C")) }))).kind).toBe("needs_decision");
+    });
+  });
 });
 

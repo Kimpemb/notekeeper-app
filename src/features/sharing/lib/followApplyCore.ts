@@ -18,6 +18,7 @@ import {
   detailsDiffer,
   detailsNeedDecision,
   diffFollow,
+  sourceReplacesUntouched,
   type NoteDetails,
 } from "@/features/sharing/lib/followDiff";
 import { mergeFollow, nextBase, type FollowBase } from "@/features/sharing/lib/followMerge";
@@ -54,7 +55,8 @@ const FIELDS = ["title", "tags", "frontmatter"] as const;
 export async function planApplyNote(input: ApplyNoteInput, choice?: FollowChoice): Promise<ApplyNotePlan> {
   const details = decideDetails(input.base?.details ?? null, input.theirs.details, input.mine.details);
   const baseMap = input.base ? await blockMapFromContent(input.base.content) : null;
-  const d = diffFollow(baseMap, await blockMapFromContent(input.theirs.content), await blockMapFromContent(input.mine.content), detailsDiffer(details));
+  const wholesale = sourceReplacesUntouched(input.base?.content ?? null, input.mine.content, input.theirs.content);
+  const d = diffFollow(baseMap, await blockMapFromContent(input.theirs.content), await blockMapFromContent(input.mine.content), detailsDiffer(details) || wholesale);
 
   const needsDecision = d.summary.status === "needs_review" || detailsNeedDecision(details);
   if (needsDecision && choice === undefined) return { kind: "needs_decision" };
@@ -71,7 +73,10 @@ export async function planApplyNote(input: ApplyNoteInput, choice?: FollowChoice
   });
 
   let content: string | undefined;
-  if (d.summary.status === "source_only" || d.summary.status === "both_mergeable" || d.summary.status === "needs_review") {
+  if (wholesale) {
+    // The clone is untouched since the base: take the source exactly (positions, spacing, nodes without block ids).
+    content = input.theirs.content;
+  } else if (d.summary.status === "source_only" || d.summary.status === "both_mergeable" || d.summary.status === "needs_review") {
     const merged = mergeFollow(input.mine.content, input.theirs.content, d.results, takeSource);
     if (!merged.ok) return { kind: "merge_failed" };
     if (merged.content !== input.mine.content) content = merged.content;

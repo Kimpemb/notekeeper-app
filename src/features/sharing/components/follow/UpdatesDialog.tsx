@@ -9,9 +9,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { useUIStore } from "@/features/ui/store/useUIStore";
 import { useFollowStore } from "@/features/sharing/store/useFollowStore";
 import { CARD, CARD_ROW, DIALOG_BODY, DIALOG_CARD_FIXED, DIALOG_FOOTER, DIALOG_HEADER, INFO_BOX, PANE, ROW_ACTION, SECTION_LABEL, WARNING_BOX, btn, chip } from "@/features/sharing/lib/shareStyles";
 import {
+  CLOSE_AND_UPDATE,
+  openNotesHint,
   CHECK_NOW,
   COULDNT_CHECK,
   EDITED_BY_YOU,
@@ -124,6 +127,10 @@ export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: ()
   const paused = view?.state === "paused";
   const loading = !paused && (diffState === undefined || diffState.status === "loading") && (view?.counts.changed ?? 0) > 0;
   const noteOpen = openDiff !== null;
+  // Safe notes that are open in a tab: apply skips them, so offer to close them and update.
+  const openTabIds = useUIStore((st) => [...st.tabs, ...st.pane2Tabs].map((t) => t.noteId).join("|"));
+  const activeNoteId = useNoteStore((st) => st.activeNoteId);
+  const openSafeCount = (diffState?.notes ?? []).filter((d) => d.safe && (openTabIds.split("|").includes(d.noteId) || activeNoteId === d.noteId)).length;
 
   return (
     <div
@@ -228,7 +235,18 @@ export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: ()
             {!loading && !paused && groups.safeCount === 0 && groups.updated.length + groups.both.length + groups.decide.length + groups.details.length > 0 && (
               <p className="mr-auto text-xs text-idemora-text-muted">{NO_SAFE_UPDATES}</p>
             )}
+            {!loading && !paused && openSafeCount > 0 && <p className="mr-auto text-xs text-idemora-text-muted">{openNotesHint(openSafeCount)}</p>}
             <button type="button" onClick={onClose} className={btn("secondary")}>Close</button>
+            {!loading && !paused && openSafeCount > 0 && (
+              <button
+                type="button"
+                disabled={checking || applying}
+                onClick={() => void useFollowStore.getState().applySafe(rootId, true)}
+                className={btn("secondary")}
+              >
+                {CLOSE_AND_UPDATE}
+              </button>
+            )}
             <button
               type="button"
               disabled={groups.safeCount === 0 || loading || paused || checking || applying}
