@@ -66,7 +66,24 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: 'Idemora v__VERSION__'
           releaseBody: |
-            ## What's new in v2.3.0
+            ## What's new in v2.4.0
+
+            **New**
+            - Follow the source (beta): a cloned note now tells you when its author publishes changes. Clones made in v2.3.0 are picked up too, where they can be tracked
+            - See what changed, apply the safe updates in one click, and choose "Keep mine" or "Take the source's version" where you both edited. A backup is saved before an existing note is updated
+            - New notes from the source can be added to your copy. For removed ones, keep your copy or move it to the trash
+            - Stop following a single note or a whole clone at any time. Your notes stay as they are
+
+            **Fixed**
+            - Block references are now kept when you share and clone notes
+
+            **Known issues**
+            - Updates do not carry over moved or reordered blocks
+            - Once you stop following, you cannot start again for that note
+            - Shared copies show placeholders in place of images, attachments, queries and links to notes that are not shared
+            - A share can include up to 1,000 notes
+
+            **In v2.3.0**
 
             **New**
             - Accounts: create an account in Settings > Sync, confirm it with a code sent to your email, and reset a forgotten password the same way
