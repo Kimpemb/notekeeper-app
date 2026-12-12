@@ -1,6 +1,6 @@
 // src/features/sharing/lib/followText.test.ts
 import { describe, expect, it } from "vitest";
-import { openNotesHint, removedResultLines } from "@/features/sharing/lib/followText";
+import { openNotesHint, removedResultLines, stoppedLine } from "@/features/sharing/lib/followText";
 import type { NoteDiffSummary } from "@/features/sharing/lib/publishDiff";
 import {
   addNewButton,
@@ -180,5 +180,12 @@ describe("removedResultLines", () => {
       "2 notes could not be updated and were left as they were.",
     ]);
     expect(removedResultLines(z)).toEqual(["Nothing changed."]);
+  });
+});
+
+describe("stoppedLine", () => {
+  it("says nothing was changed, with plurals", () => {
+    expect(stoppedLine(1)).toBe("Stopped following 1 note. It is unchanged.");
+    expect(stoppedLine(3)).toBe("Stopped following 3 notes. They are unchanged.");
   });
 });

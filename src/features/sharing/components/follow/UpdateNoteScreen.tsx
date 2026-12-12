@@ -16,6 +16,7 @@ import {
   KEEP_MINE,
   KEEP_MINE_HINT,
   CLOSE_AND_APPLY,
+  STOP_FOLLOWING_NOTE,
   TAKE_SOURCE,
   TAKE_SOURCE_HINT,
   statusLabel,
@@ -54,11 +55,14 @@ export function UpdateNoteScreen({
   diff,
   onBack,
   onApply,
+  onStop,
   applying,
 }: {
   diff: NoteDiff;
   onBack: () => void;
   onApply: (choice: FollowChoice) => void;
+  /** T2.8: stop following this one note. Nothing in the note changes. */
+  onStop: () => void;
   applying: boolean;
 }) {
   const [choice, setChoice] = useState<FollowChoice>("keep_mine");
@@ -99,6 +103,7 @@ export function UpdateNoteScreen({
         )}
       </div>
       <div className={DIALOG_FOOTER}>
+        <button type="button" onClick={onStop} disabled={applying} className={`${btn("ghost", "sm")} mr-auto`}>{STOP_FOLLOWING_NOTE}</button>
         <button type="button" onClick={onBack} disabled={applying} className={btn("secondary")}>Back</button>
         {decide && (
           <button type="button" disabled={applying} onClick={() => onApply(choice)} className={btn("primary")}>

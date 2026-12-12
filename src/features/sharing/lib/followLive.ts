@@ -96,11 +96,11 @@ export async function loadDismissedCopyIds(): Promise<Set<string>> {
 /** Cloned notes (they have forked_from_note_id), for the plain "Cloned from" chip. */
 export async function loadForkNotes(): Promise<ForkNote[]> {
   const db = await getDb();
-  const rows = await db.select<{ id: string; parent_id: string | null; forked_from_owner_id: string | null; forked_from_note_id: string }[]>(
-    `SELECT id, parent_id, forked_from_owner_id, forked_from_note_id FROM notes
+  const rows = await db.select<{ id: string; parent_id: string | null; forked_from_owner_id: string | null; forked_from_note_id: string; fork_base_revision: number | null }[]>(
+    `SELECT id, parent_id, forked_from_owner_id, forked_from_note_id, fork_base_revision FROM notes
       WHERE forked_from_note_id IS NOT NULL AND deleted_at IS NULL`
   );
-  return rows.map((r) => ({ id: r.id, parentId: r.parent_id, ownerId: r.forked_from_owner_id, sourceNoteId: r.forked_from_note_id }));
+  return rows.map((r) => ({ id: r.id, parentId: r.parent_id, ownerId: r.forked_from_owner_id, sourceNoteId: r.forked_from_note_id, forkBaseRevision: r.fork_base_revision }));
 }
 
 // ── Hosted reads ────────────────────────────────────────────────────────────────────────────────
@@ -108,7 +108,7 @@ export async function loadForkNotes(): Promise<ForkNote[]> {
 type Failure = { offline: boolean };
 
 /** share_root_id of copy notes the reader can read, for follow rows made before it was stored. */
-async function fetchShareRoots(sourceIds: string[]): Promise<{ ok: true; map: Map<string, string> } | ({ ok: false } & Failure)> {
+export async function fetchShareRoots(sourceIds: string[]): Promise<{ ok: true; map: Map<string, string> } | ({ ok: false } & Failure)> {
   const map = new Map<string, string>();
   for (let i = 0; i < sourceIds.length; i += FETCH_PAGE) {
     const res = await supabase.from("notes").select("id, share_root_id").in("id", sourceIds.slice(i, i + FETCH_PAGE));
@@ -338,7 +338,8 @@ export async function loadBases(ids: string[]): Promise<Map<string, BaseRow>> {
       `SELECT note_id, base_content, base_title, base_tags, base_frontmatter FROM clone_follow WHERE note_id IN (${marks(part.length)})`,
       part
     );
-    for (const r of rows) out.set(r.note_id, r);
+    // T2.8: a row made for an existing clone keeps an EMPTY base (the columns are NOT NULL): that reads as "no base".
+    for (const r of rows) out.set(r.note_id, r.base_content === "" ? { ...r, base_content: null } : r);
   }
   return out;
 }

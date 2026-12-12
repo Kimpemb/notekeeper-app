@@ -255,3 +255,12 @@ describe("dotAncestors", () => {
     expect(dotAncestors(new Map(), parentOf).size).toBe(0);
   });
 });
+
+describe("untrackedTops with stopped rows (T2.8)", () => {
+  const forks = [{ id: "top", parentId: null, ownerId: "amy", sourceNoteId: "s-top" }, { id: "kid", parentId: "top", ownerId: "amy", sourceNoteId: "s-kid" }];
+  it("a stopped clone top reads like an untracked clone, a followed one does not", () => {
+    expect(untrackedTops(forks, [{ noteId: "top", state: "stopped" }, { noteId: "kid", state: "stopped" }]).map((f) => f.id)).toEqual(["top"]);
+    expect(untrackedTops(forks, [{ noteId: "top", state: "following" }]).map((f) => f.id)).toEqual([]);
+    expect(untrackedTops(forks, [{ noteId: "top" }]).map((f) => f.id)).toEqual([]);
+  });
+});

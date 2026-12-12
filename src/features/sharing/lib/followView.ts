@@ -31,6 +31,8 @@ export interface ForkNote {
   parentId: string | null;
   ownerId: string | null;
   sourceNoteId: string;
+  /** notes.fork_base_revision; null = no upstream tracking. Optional so older callers still compile. */
+  forkBaseRevision?: number | null;
 }
 
 const ZERO: FollowCounts = { changed: 0, added: 0, removed: 0, moved: 0 };
@@ -159,8 +161,9 @@ export function dotAncestors(dots: ReadonlyMap<string, string>, parentOf: (id: s
  * Cloned notes that are the top of their cloned part, have no follow row, and so show the plain
  * "Cloned from @handle" chip (a regenerated clone, or one made before Tier 2).
  */
-export function untrackedTops(forks: readonly ForkNote[], rows: readonly { noteId: string }[]): ForkNote[] {
-  const tracked = new Set(rows.map((r) => r.noteId));
+export function untrackedTops(forks: readonly ForkNote[], rows: readonly { noteId: string; state?: string }[]): ForkNote[] {
+  // A stopped note no longer follows, so it reads "Cloned from @handle" like an untracked clone (T2.8).
+  const tracked = new Set(rows.filter((r) => r.state !== "stopped").map((r) => r.noteId));
   const forkIds = new Set(forks.map((f) => f.id));
   return forks.filter((f) => !tracked.has(f.id) && (f.parentId === null || !forkIds.has(f.parentId)));
 }

@@ -27,9 +27,12 @@ import type { DifferenceList } from "@/features/sharing/lib/followDifferences";
 import { applySafeUpdates } from "@/features/sharing/lib/followApply";
 import { addNewNotes } from "@/features/sharing/lib/followAdd";
 import { resolveRemoved } from "@/features/sharing/lib/followRemoved";
+import { backfillExistingClones } from "@/features/sharing/lib/followExisting";
+import { pendingBackfill } from "@/features/sharing/lib/followExistingCore";
+import { stopFollowingNote, stopFollowingRoot } from "@/features/sharing/lib/followStop";
 import type { RemovedChoice } from "@/features/sharing/lib/followRemovedCore";
 import type { FollowChoice } from "@/features/sharing/lib/followApplyCore";
-import { ADD_FAILED, APPLY_FAILED, REMOVED_FAILED, addResultLines, removedResultLines, resultLines } from "@/features/sharing/lib/followText";
+import { ADD_FAILED, APPLY_FAILED, REMOVED_FAILED, STOP_FAILED, addResultLines, removedResultLines, resultLines, stoppedLine } from "@/features/sharing/lib/followText";
 
 export interface DiffState {
   status: "loading" | "ready" | "error";
@@ -49,6 +52,8 @@ interface FollowStore {
   ancestorDots: Map<string, string>;
   /** Cloned notes with no follow row, by id (the plain "Cloned from" chip). */
   untracked: Map<string, ForkNote>;
+  /** T2.8: a clone note made before Tier 2 (or synced from another device) still has no follow row. */
+  pendingBackfill: boolean;
   handles: Record<string, string | null>;
   checking: boolean;
   lastRunAt: number | null;
@@ -77,16 +82,25 @@ interface FollowStore {
   addNew: (cloneRootId: string) => Promise<void>;
   /** T2.7b: keeps (stops following) or trashes the given notes the source removed, then checks again. */
   resolveRemoved: (cloneRootId: string, noteIds: string[], choice: RemovedChoice) => Promise<void>;
+  /** T2.8: stops following every note of one clone. Nothing in the notes changes. Closes the dialog. */
+  stopRoot: (cloneRootId: string) => Promise<void>;
+  /** T2.8: stops following one note. */
+  stopNote: (cloneRootId: string, noteId: string) => Promise<void>;
 }
 
 function derive(rows: LoadedFollowRow[], forks: ForkNote[], plan: FollowCheckPlan | null, published: Record<string, string | number | null>) {
-  const dots = dotRoots(rows, plan);
+  // A stopped note no longer shows a dot, even before the next check drops it from the plan.
+  const dots = dotRoots(rows.filter((r) => r.state !== "stopped"), plan);
   const parents = new Map(useNoteStore.getState().notes.map((n) => [n.id, n.parent_id]));
   return {
     views: buildRootViews(rows, plan, published),
     dots,
     ancestorDots: dotAncestors(dots, (id) => parents.get(id) ?? null),
     untracked: new Map(untrackedTops(forks, rows).map((f) => [f.id, f])),
+    pendingBackfill: pendingBackfill(
+      forks.map((f) => ({ id: f.id, parentId: f.parentId, sourceNoteId: f.sourceNoteId, ownerId: f.ownerId, forkBaseRevision: f.forkBaseRevision ?? null })),
+      new Set(rows.map((r) => r.noteId))
+    ),
   };
 }
 
@@ -100,6 +114,7 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
   dots: new Map(),
   ancestorDots: new Map(),
   untracked: new Map(),
+  pendingBackfill: false,
   handles: {},
   checking: false,
   lastRunAt: null,
@@ -136,10 +151,16 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
       signedIn: useSyncStore.getState().session !== null,
       syncBusy: useUIStore.getState().syncBusy,
       running: s.checking,
-      hasRows: s.rows.some((r) => r.state !== "stopped"),
+      hasRows: s.rows.some((r) => r.state !== "stopped") || s.pendingBackfill,
     });
     if (!ok) return;
     set({ checking: true });
+    // T2.8: clones with no follow row yet (made before Tier 2, or from another device) get one first.
+    // A failure here is not a failed check: the rest still runs, and the next check tries again.
+    if (get().pendingBackfill) {
+      const bf = await backfillExistingClones();
+      if (bf.ok && bf.created > 0) await get().reload();
+    }
     const out = await runFollowCheck();
     if (!out.ok) {
       set({ checking: false, lastResult: out.reason });
@@ -277,6 +298,31 @@ export const useFollowStore = create<FollowStore>((set, get) => ({
     set((s) => ({
       applying: false,
       applyResults: { ...s.applyResults, [cloneRootId]: res.ok ? removedResultLines(res.outcome) : [REMOVED_FAILED] },
+    }));
+    await settle(cloneRootId);
+  },
+
+  stopRoot: async (cloneRootId) => {
+    if (get().applying) return;
+    set({ applying: true });
+    const n = await stopFollowingRoot(cloneRootId);
+    set({ applying: false });
+    if (n === null) {
+      set((s) => ({ applyResults: { ...s.applyResults, [cloneRootId]: [STOP_FAILED] } }));
+      return;
+    }
+    set({ dialogRootId: null, applyResults: {} });
+    await get().reload();
+    await get().check("manual");
+  },
+
+  stopNote: async (cloneRootId, noteId) => {
+    if (get().applying) return;
+    set({ applying: true });
+    const ok = await stopFollowingNote(noteId);
+    set((s) => ({
+      applying: false,
+      applyResults: { ...s.applyResults, [cloneRootId]: [ok ? stoppedLine(1) : STOP_FAILED] },
     }));
     await settle(cloneRootId);
   },

@@ -18,7 +18,8 @@ const TICK_POLL_MS = 60_000;
 export function FollowHost() {
   const session = useSyncStore((s) => s.session);
   const syncBusy = useUIStore((s) => s.syncBusy);
-  const hasRows = useFollowStore((s) => s.rows.length > 0);
+  // T2.8: a clone with no follow row yet also needs a check (it creates the row).
+  const hasRows = useFollowStore((s) => s.rows.length > 0 || s.pendingBackfill);
   const dialogRootId = useFollowStore((s) => s.dialogRootId);
   // The set of notes changes when something is cloned, trashed or restored; reload then.
   const noteCount = useNoteStore((s) => s.notes.length);

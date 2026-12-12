@@ -19,6 +19,7 @@ import {
   KEEP_MY_COPY,
   MOVE_TO_TRASH,
   REMOVED_HINT,
+  STOP_FOLLOWING,
   openNotesHint,
   CHECK_NOW,
   COULDNT_CHECK,
@@ -45,6 +46,7 @@ import {
   moreDifferences,
   publishedAgo,
   statusLabel,
+  stopConfirm,
   summaryLine,
 } from "@/features/sharing/lib/followText";
 import { groupForDialog, type NoteDiff } from "@/features/sharing/lib/followView";
@@ -90,6 +92,7 @@ export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: ()
   const notes = useNoteStore((s) => s.notes);
 
   const [openId, setOpenId] = useState<string | null>(null);
+  const [confirmStop, setConfirmStop] = useState(false);
   const openIdRef = useRef<string | null>(null);
   openIdRef.current = openId;
   const downOnBackdrop = useRef(false);
@@ -269,29 +272,40 @@ export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: ()
           </div>
 
           <div className={DIALOG_FOOTER}>
-            {!loading && !paused && groups.safeCount === 0 && groups.updated.length + groups.both.length + groups.decide.length + groups.details.length > 0 && (
-              <p className="mr-auto text-xs text-idemora-text-muted">{NO_SAFE_UPDATES}</p>
+            {confirmStop ? (
+              <>
+                <p className="mr-auto text-xs text-idemora-text-muted">{stopConfirm(handle)}</p>
+                <button type="button" onClick={() => setConfirmStop(false)} className={btn("secondary")}>Cancel</button>
+                <button type="button" disabled={applying} onClick={() => void useFollowStore.getState().stopRoot(rootId)} className={btn("primary")}>{STOP_FOLLOWING}</button>
+              </>
+            ) : (
+              <>
+                <button type="button" disabled={applying} onClick={() => setConfirmStop(true)} className={`${btn("ghost", "sm")} mr-auto`}>{STOP_FOLLOWING}</button>
+                {!loading && !paused && groups.safeCount === 0 && groups.updated.length + groups.both.length + groups.decide.length + groups.details.length > 0 && (
+                  <p className="text-xs text-idemora-text-muted">{NO_SAFE_UPDATES}</p>
+                )}
+                {!loading && !paused && openSafeCount > 0 && <p className="text-xs text-idemora-text-muted">{openNotesHint(openSafeCount)}</p>}
+                <button type="button" onClick={onClose} className={btn("secondary")}>Close</button>
+                {!loading && !paused && openSafeCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={checking || applying}
+                    onClick={() => void useFollowStore.getState().applySafe(rootId, true)}
+                    className={btn("secondary")}
+                  >
+                    {CLOSE_AND_UPDATE}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={groups.safeCount === 0 || loading || paused || checking || applying}
+                  onClick={() => void useFollowStore.getState().applySafe(rootId)}
+                  className={btn("primary")}
+                >
+                  {applying ? "Updating\u2026" : applyButton(groups.safeCount)}
+                </button>
+              </>
             )}
-            {!loading && !paused && openSafeCount > 0 && <p className="mr-auto text-xs text-idemora-text-muted">{openNotesHint(openSafeCount)}</p>}
-            <button type="button" onClick={onClose} className={btn("secondary")}>Close</button>
-            {!loading && !paused && openSafeCount > 0 && (
-              <button
-                type="button"
-                disabled={checking || applying}
-                onClick={() => void useFollowStore.getState().applySafe(rootId, true)}
-                className={btn("secondary")}
-              >
-                {CLOSE_AND_UPDATE}
-              </button>
-            )}
-            <button
-              type="button"
-              disabled={groups.safeCount === 0 || loading || paused || checking || applying}
-              onClick={() => void useFollowStore.getState().applySafe(rootId)}
-              className={btn("primary")}
-            >
-              {applying ? "Updating\u2026" : applyButton(groups.safeCount)}
-            </button>
           </div>
         </div>
 
@@ -305,6 +319,7 @@ export function UpdatesDialog({ rootId, onClose }: { rootId: string; onClose: ()
               diff={openDiff}
               onBack={() => setOpenId(null)}
               applying={applying}
+              onStop={() => void useFollowStore.getState().stopNote(rootId, openDiff.noteId)}
               onApply={(choice) => void useFollowStore.getState().applyChoice(rootId, openDiff.noteId, choice)}
             />
           )}

@@ -218,3 +218,9 @@ export function removedResultLines(o: RemovedOutcomeText): string[] {
 }
 
 export const REMOVED_FAILED = "Couldn't save your choice. Try again.";
+
+export const STOP_FOLLOWING = "Stop following";
+export const KEEP_FOLLOWING = "Keep following";
+export const STOP_FAILED = "Couldn't stop following. Try again.";
+/** The result of stopping, in plain lines. */
+export const stoppedLine = (n: number): string => `Stopped following ${noun(n, "note", "notes")}. ${n === 1 ? "It is" : "They are"} unchanged.`;
