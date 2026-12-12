@@ -190,6 +190,20 @@ describe("rewriteForCopy: block references", () => {
     expect(r.stats.blockRefsReplaced).toBe(1);
   });
 
+  it("keeps a picker reference (<note id>-fts-<n>) to a note in the share, remapping both note ids and keeping its text", () => {
+    const r = run(doc(ref("n2", "n2-fts-1", "quoted words")), [["n2", "k2"]], []);
+    expect(parse(r.content).content[0].attrs).toEqual({ sourceNoteId: "k2", blockId: "k2-fts-1", snapshot: "quoted words" });
+    expect(r.stats.blockRefsKept).toBe(1);
+  });
+
+  it("replaces a picker reference to a note outside the share, and a key that belongs to another note", () => {
+    const outside = run(doc(ref("outside", "outside-fts-0", "private words")), [["n2", "k2"]], []);
+    expect(outside.content).not.toContain("private words");
+    expect(parse(outside.content).content[0].content[0].text).toBe(PLACEHOLDER_REF);
+    const mismatch = run(doc(ref("n2", "other-fts-0")), [["n2", "k2"]], []);
+    expect(parse(mismatch.content).content[0].content[0].text).toBe(PLACEHOLDER_REF);
+  });
+
   it("replaces a reference whose note is in the share but whose block is not", () => {
     const r = run(doc(ref("n2", "missing")), [["n2", "k2"]], []);
     expect(parse(r.content).content[0].content[0].text).toBe(PLACEHOLDER_REF);

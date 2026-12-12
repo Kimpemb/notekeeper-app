@@ -34,7 +34,7 @@ import { generatePlaintextLive } from "@/features/sync/lib/reconcileDryRun";
 import { tryLockNote } from "@/features/sync/lib/noteLock";
 import { isNoteOpen } from "@/features/sync/lib/pullFromHostedSync";
 import { writeBackup } from "@/features/sync/lib/reconcileStore";
-import { rewriteForCopy } from "@/features/sharing/lib/copyContent";
+import { rewriteSourceForClone } from "@/features/sharing/lib/followRewrite";
 import { buildCopyToCloneMap } from "@/features/sharing/lib/followCore";
 import { referencesAny } from "@/features/sharing/lib/followAddCore";
 import { fetchCopies, loadBases, loadFollowRows } from "@/features/sharing/lib/followLive";
@@ -123,7 +123,7 @@ export async function applySafeUpdates(targets: ApplyTarget[]): Promise<ApplyRes
 
         let theirsContent: string;
         try {
-          theirsContent = rewriteForCopy(copy.content, { noteIdMap, blockIdMap: new Map<string, string>() }).content;
+          theirsContent = rewriteSourceForClone(copy.content, noteIdMap);
         } catch {
           outcome.mergeFailed++; // unreadable copy: left as it was, not guessed
           continue;

@@ -20,7 +20,9 @@
 //   - noteLink to a note in the share: id remapped. To anything else: plain text of its label
 //   - subPage / pdfLink to a note in the share: noteId remapped. Otherwise dropped (the child
 //     is not copied: PDF, AI-excluded, trashed, etc.)
-//   - blockRef to a block in the share: both ids remapped. Otherwise a "not shared" placeholder
+//   - blockRef to a block in the share: both ids remapped. A "((" picker key (<note id>-fts-<n>) to a
+//     note in the share: the note id and the one inside the key are remapped, the saved text is kept.
+//     Otherwise a "not shared" placeholder
 //     (its stored snapshot text is NOT kept: it is text from a note outside the share)
 //   - image, attachment, dataview: a "not shared" placeholder paragraph
 //   - dateChip: calendarEventId cleared (it points at the author's own calendar)
@@ -30,6 +32,9 @@ import { BLOCK_ID_TARGET_TYPES } from "@/features/sync/lib/conflictCopy";
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 type JsonObject = { [k: string]: Json };
+
+/** The key the "((" block picker stores: "<note id>-fts-<n>". Not a real block id. */
+const FTS_KEY = /^(.+)-fts-(\d+)$/;
 
 export const PLACEHOLDER_REF = "[Reference to a note that is not shared]";
 export const PLACEHOLDER_IMAGE = "[Image not shared]";
@@ -183,7 +188,17 @@ export function rewriteForCopy(contentJson: string, ctx: CopyContext): CopyResul
       }
 
       case "blockRef": {
-        const note = ctx.noteIdMap.get(strAttr(node, "sourceNoteId"));
+        const sourceNote = strAttr(node, "sourceNoteId");
+        const note = ctx.noteIdMap.get(sourceNote);
+        // The "((" picker stores a search key, "<note id>-fts-<n>", not a real block id, so it can
+        // never be in the block map. Keep such a reference when its note is in the share: remap the
+        // note id and the note id inside the key, and keep the saved text (it is text from a note
+        // that is in the share). The editor and the viewer both show the saved text for these keys.
+        const fts = FTS_KEY.exec(strAttr(node, "blockId"));
+        if (note !== undefined && fts !== null && fts[1] === sourceNote) {
+          stats.blockRefsKept++;
+          return [{ ...node, attrs: { ...(node.attrs as JsonObject), sourceNoteId: note, blockId: `${note}-fts-${fts[2]}` } }];
+        }
         const block = ctx.blockIdMap.get(strAttr(node, "blockId"));
         if (note !== undefined && block !== undefined) {
           stats.blockRefsKept++;

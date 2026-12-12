@@ -13,7 +13,7 @@ import { getDb } from "@/features/notes/db/client";
 import { supabase } from "@/features/sync/db/supabaseClient";
 import { classifyError } from "@/features/sync/lib/classifyError";
 import { checkReachable } from "@/features/sync/lib/reachabilityLive";
-import { rewriteForCopy } from "@/features/sharing/lib/copyContent";
+import { rewriteSourceForClone } from "@/features/sharing/lib/followRewrite";
 import { blockMapFromContent } from "@/features/sharing/lib/blockMaps";
 import {
   buildCopyToCloneMap,
@@ -363,7 +363,6 @@ export async function loadShareDiffs(
     const local = await loadLocal(wanted.map((r) => r.noteId));
     const bases = await loadBases(wanted.map((r) => r.noteId));
     const noteIdMap = buildCopyToCloneMap(allRows);
-    const blockIdMap = new Map<string, string>(); // empty map = identity on block ids (spike finding d)
 
     const diffs: NoteDiff[] = [];
     for (const r of wanted) {
@@ -372,7 +371,7 @@ export async function loadShareDiffs(
       if (!copy || !mine) continue; // gone since the listing: the next check reports it
       let theirsContent: string;
       try {
-        theirsContent = rewriteForCopy(copy.content, { noteIdMap, blockIdMap }).content;
+        theirsContent = rewriteSourceForClone(copy.content, noteIdMap);
       } catch {
         continue; // unreadable copy: skipped, not guessed
       }
