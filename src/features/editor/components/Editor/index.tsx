@@ -22,6 +22,7 @@ import { useUIStore } from "@/features/ui/store/useUIStore";
 import { consumeBodyFocus } from "@/features/ui/lib/bodyFocusIntent";
 import { finishBlankHandoff, isBlankHandoffActive } from "@/features/ui/lib/blankHandoff";
 import { useAutoSave } from "@/features/editor/hooks/useAutoSave";
+import { useHydratedNote } from "@/features/editor/hooks/useHydratedNote";
 import { useAppSettings } from "@/features/ui/store/useAppSettings";
 import { syncBacklinks } from "@/features/notes/db/queries";
 import { NoteLink } from "./NoteLink";
@@ -31,7 +32,7 @@ import { StatusBar } from "./StatusBar";
 import { VersionHistory } from "./VersionHistory";
 import { SlashMenu } from "./SlashMenu";
 import { FindReplace, buildFindReplacePlugin } from "./FindReplace";
-import { TableToolbar } from "./TableToolbar";
+import { TableControls } from "./TableControls";
 import { TagBar } from "./TagBar";
 import { SubPagesSection } from "./SubPagesSection";
 import { SubPageNode, SubPageSelectAllExtension } from "./SubPageNode";
@@ -131,7 +132,15 @@ interface EditorProps {
 }
 
 
-export function Editor({ noteId, paneId, initialScrollTop = 0, onScrollChange }: EditorProps) {
+// The editor is only created once the note's content is in the store. A blank editor on
+// screen is never safe: it can be clicked and typed into, and then saved over the note.
+export function Editor(props: EditorProps) {
+  const ready = useHydratedNote(props.noteId);
+  if (!ready) return null;
+  return <LoadedEditor {...props} />;
+}
+
+function LoadedEditor({ noteId, paneId, initialScrollTop = 0, onScrollChange }: EditorProps) {
   const note = useNoteStore(useCallback((s) =>
     s.notes.find((n) => n.id === noteId) ?? s.trashedNotes.find((n) => n.id === noteId) ?? null
   , [noteId]));
@@ -192,7 +201,6 @@ const isEmptyContent = !note?.content ||
   note.content === "" ||
   note.content === '{"type":"doc","content":[]}';
 
-const [contentReady, setContentReady] = useState(!isEmptyContent && !isStaleContent);
   const [bubblePos, setBubblePos]       = useState<BubblePos | null>(null);
   const [hasSelection, setHasSelection] = useState(false);
   const bubblePosRef                    = useRef<BubblePos | null>(null);
@@ -242,7 +250,7 @@ const [contentReady, setContentReady] = useState(!isEmptyContent && !isStaleCont
 
   const loadNoteContent = useNoteStore((s) => s.loadNoteContent);
 
-  // Load content if empty/stub, or if it's been marked stale by a silent
+  // Reload content if it becomes empty/stub, or if it's been marked stale by a silent
   // save elsewhere (see staleContentIds in useNoteStore). This ref is an
   // in-flight guard, NOT a permanent one-shot lock — it must reset once
   // the fetch resolves, since this same mounted instance can go stale
@@ -251,16 +259,12 @@ const [contentReady, setContentReady] = useState(!isEmptyContent && !isStaleCont
   const _contentLoadInFlight = useRef(false);
 
 useEffect(() => {
-  if (!isEmptyContent && !isStaleContent) {
-    setContentReady(true);
-    return;
-  }
+  if (!isEmptyContent && !isStaleContent) return;
   if (_contentLoadInFlight.current) return;
   _contentLoadInFlight.current = true;
-  loadNoteContent(noteId).then(() => {
-    _contentLoadInFlight.current = false;
-    setContentReady(true);
-  });
+  loadNoteContent(noteId)
+    .catch(console.error)
+    .finally(() => { _contentLoadInFlight.current = false; });
 }, [noteId, isEmptyContent, isStaleContent]);
 
 // Saved positions are kept; any child with no block yet is appended at the bottom.
@@ -317,9 +321,7 @@ const initialContent = buildInitialContent(
       if (selectedNodeType === "image" || selectedNodeType === "attachment" || insideTable) {
         setHasSelection(false); setBubblePos(null); bubblePosRef.current = null; return;
       }
-      const coords = e.view.coordsAtPos(from);
-      const pos = { top: coords.top - 48, left: coords.left };
-      setHasSelection(true); setBubblePos(pos); bubblePosRef.current = pos;
+      setHasSelection(true); placeBubble(e);
     },
     onUpdate: ({ editor: e }) => {
       schedulePillUpdate(e);
@@ -381,6 +383,31 @@ const initialContent = buildInitialContent(
       }
     },
   });
+
+  // The bubble belongs to the selected line: it moves with it, leaves the screen with it,
+  // and drops below the text when there is no room above.
+  function placeBubble(e: TiptapEditor) {
+    const { from } = e.state.selection;
+    const coords = e.view.coordsAtPos(from);
+    const view = scrollRef.current?.getBoundingClientRect();
+    if (view && (coords.bottom < view.top || coords.top > view.bottom)) { setBubblePos(null); return; }
+    const above = coords.top - 48;
+    const pos = { top: view && above < view.top + 4 ? coords.bottom + 8 : above, left: coords.left };
+    setBubblePos(pos); bubblePosRef.current = pos;
+  }
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!editor || !el || !hasSelection) return;
+    const reposition = () => { if (!editor.isDestroyed) placeBubble(editor); };
+    // Capture, so sideways scrolling inside a wide table counts too.
+    el.addEventListener("scroll", reposition, { passive: true, capture: true });
+    window.addEventListener("resize", reposition);
+    return () => {
+      el.removeEventListener("scroll", reposition, { capture: true });
+      window.removeEventListener("resize", reposition);
+    };
+  }, [editor, hasSelection]);
 
   function closeSlashMenuInternal() { setSlashOpen(false); setSlashQuery(""); slashStartPos.current = null; slashFromBubble.current = false; }
   function closeLinkSuggestInternal() { setLinkOpen(false); setLinkQuery(""); linkBracketStart.current = null; }
@@ -503,6 +530,9 @@ useEffect(() => {
   useEffect(() => {
     if (!editor || !note) return;
     const incoming = note.content ?? null;
+    // loadNotes() replaces content with an empty placeholder. Never put that in a mounted
+    // editor; the effect above fetches the real content again.
+    if (isEmptyContent) return;
     if (incoming === lastSavedContent.current) return;
 
     // Don't clobber user edits if editor is focused and already has real content
@@ -606,7 +636,7 @@ useEffect(() => {
   // Keep the editor's sub-note blocks in step with the store. Runs whether or not the editor is
   // focused: it only inserts/removes individual blocks, so the caret and selection are untouched.
   useEffect(() => {
-    if (!editor || !note || !contentReady) return;
+    if (!editor || !note) return;
 
     const apply = () => {
       if (editor.isDestroyed || subPageCreatingRef.current) return;
@@ -616,7 +646,7 @@ useEffect(() => {
 
     const t = setTimeout(apply, 80);
     return () => clearTimeout(t);
-  }, [editor, noteId, contentReady, subPageChildrenKey, dbSettled]);
+  }, [editor, noteId, subPageChildrenKey, dbSettled]);
 
   useEffect(() => {
     if (!editor || !note || !pendingScrollHeading || !isActiveTab) return;
@@ -819,7 +849,6 @@ useEffect(() => {
 
   // ── Early return — all hooks must be above this line ─────────────────────
 if (!note) return null;
-if (!contentReady) return null;
 
   const isUntitled = /^Untitled-\d+$/.test(note.title);
 
@@ -1142,7 +1171,7 @@ if (!contentReady) return null;
 
       {/* OutlinePanel is rendered once, centrally, in App.tsx's renderPane — not here, to avoid double-mounting */}
       {mySimilarOpen && isActiveTab && <SimilarNotesPanel noteId={note.id} paneId={paneId} />}
-      {editor && <TableToolbar editor={editor} />}
+      {editor && <TableControls editor={editor} />}
 
       {slashOpen && editor && (
         <SlashMenu
