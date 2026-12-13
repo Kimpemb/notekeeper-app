@@ -46,6 +46,7 @@ export function Sidebar() {
   useEffect(() => {
     if (prevPanel.current === activeSidebarPanel) return;
     prevPanel.current = activeSidebarPanel;
+ 
     setTransitioning(true);
     clearTimeout(transitionTimer.current);
     transitionTimer.current = setTimeout(() => setTransitioning(false), 160);
@@ -93,7 +94,7 @@ export function Sidebar() {
           <div
             key={panel}
             style={{
-              visibility: renderedPanel === panel ? "visible" : "hidden",
+              contentVisibility: renderedPanel === panel ? "visible" : "hidden",
               pointerEvents: activeSidebarPanel === panel ? "auto" : "none",
               position: "absolute",
               width: `${sidebarWidth}px`,
