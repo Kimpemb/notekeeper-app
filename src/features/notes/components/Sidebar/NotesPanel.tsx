@@ -110,7 +110,7 @@ export function NotesPanel() {
           {sortMenuOpen && (
             <>
               <div
-                className="fixed inset-0 z-40"
+                data-overlay-sentinel className="fixed inset-0 z-40"
                 onClick={() => setSortMenuOpen(false)}
               />
               <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 z-50 min-w-[180px] py-1 rounded-lg shadow-xl bg-idemora-bg-secondary border border-idemora-border">

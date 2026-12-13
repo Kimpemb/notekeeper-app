@@ -64,7 +64,7 @@ function GroupPickerModal({ open, noteTitle, onClose, onSelect }: GroupPickerPro
   
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50"
+      data-overlay-sentinel className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50"
       onClick={onClose}
     >
       <div
@@ -725,7 +725,7 @@ export function NoteTreeItem({
 
       {ragExcludeOpen && (
       <div
-        className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50"
+        data-overlay-sentinel className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50"
         onClick={() => setRagExcludeOpen(false)}
       >
         <div

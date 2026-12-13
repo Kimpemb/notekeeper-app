@@ -10,6 +10,7 @@ import { Editor } from "@/features/editor/components/Editor";
 import { NotepadEditor } from "@/features/editor/components/Notepad/NotepadEditor";
 import { EmptyState } from "@/features/ui/components/EmptyState";
 import { CommandPalette } from "@/features/ui/components/CommandPalette";
+import { GlobalTooltip } from "@/features/ui/components/GlobalTooltip";
 import { KeyboardShortcuts } from "@/features/ui/components/KeyboardShortcuts";
 import { ImportModal } from "@/features/ui/components/ImportModal";
  
@@ -960,6 +961,7 @@ if (ctrl && e.shiftKey && e.key.toLowerCase() === "c") {
       </div>
 
       <CommandPalette />
+      <GlobalTooltip />
       <KeyboardShortcuts />
       <ImportModal />
       <SettingsModal />

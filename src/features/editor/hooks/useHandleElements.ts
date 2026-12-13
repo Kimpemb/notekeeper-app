@@ -89,49 +89,79 @@ export function useHandleElements({
   const draggedDomRef      = useRef<HTMLElement | null>(null);
   const showHandleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // ── showHandle ────────────────────────────────────────────────────────────
-  // T1-2: grip spacing increased from -28 to -36 (8 px extra breathing room)
+  // -- Anchor-bound handle ------------------------------------------------
+  // The grip / + / highlight are position:fixed elements on <body>, so they
+  // know nothing about layout. To make them belong to the editor we:
+  //   1. position them from one function (positionHandle) that refuses to
+  //      show unless the block is really visible inside the editor's scroll
+  //      container (not clipped, not in a hidden tab, not under a panel);
+  //   2. re-run that check every animation frame while the handle is visible,
+  //      so opening/closing the sidebar or backlinks panel (anything that moves
+  //      or covers the editor) moves or hides the handle immediately;
+  //   3. hide it whenever the element under the pointer is not inside the
+  //      editor's scroll area (overlay, graph, side panel, window left).
 
-  const showHandle = useCallback((dom: HTMLElement) => {
+  const syncRafRef  = useRef<number | null>(null);
+  const pointerRef  = useRef<{ x: number; y: number }>({ x: -1, y: -1 });
+  const tipRef      = useRef<HTMLDivElement | null>(null);
+  const tipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const hideTip = useCallback(() => {
+    if (tipTimerRef.current !== null) {
+      clearTimeout(tipTimerRef.current);
+      tipTimerRef.current = null;
+    }
+    if (tipRef.current) tipRef.current.style.display = "none";
+  }, []);
+
+  /** Pure DOM hide: grip, insert, highlight, tooltip, sync loop. */
+  const hideAll = useCallback(() => {
+    if (syncRafRef.current !== null) {
+      cancelAnimationFrame(syncRafRef.current);
+      syncRafRef.current = null;
+    }
+    hideTip();
+    if (gripRef.current)      gripRef.current.style.display      = "none";
+    if (insertRef.current)    insertRef.current.style.display    = "none";
+    if (highlightRef.current) highlightRef.current.style.display = "none";
+  }, [hideTip]);
+
+  /** Returns false (and shows nothing) if the block is not legitimately visible. */
+  const positionHandle = useCallback((dom: HTMLElement): boolean => {
     const grip      = gripRef.current;
     const insert    = insertRef.current;
     const highlight = highlightRef.current;
-    if (!grip || !insert) return;
+    const editorEl  = editorWrapRef.current;
+    const scrollEl  = scrollRef.current;
+    if (!grip || !insert || !editorEl || !scrollEl || !dom.isConnected) return false;
 
+    const editorRect = editorEl.getBoundingClientRect();
+    if (editorRect.width === 0 || editorRect.height === 0) return false; // hidden tab
+
+    const scrollRect = scrollEl.getBoundingClientRect();
     const rect       = dom.getBoundingClientRect();
     const gripLeft   = getEditorLeft() - 36;
     const insertLeft = gripLeft - 20;
 
-    const scrollTop = scrollRef.current?.getBoundingClientRect().top ?? 0;
-if (rect.top < scrollTop) {
-  grip.style.display   = "none";
-  insert.style.display = "none";
-  if (highlight) highlight.style.display = "none";
-  return;
-}
+    if (rect.top < scrollRect.top)             return false; // scrolled above
+    if (rect.top + 4 > scrollRect.bottom - 24) return false; // scrolled below
+    if (insertLeft < scrollRect.left)          return false; // pushed under a panel
 
-grip.style.display  = "flex";
-grip.style.left     = `${gripLeft}px`;
-grip.style.top      = `${rect.top + 4}px`;
-
-insert.style.display = "flex";
-insert.style.left    = `${insertLeft}px`;
-insert.style.top     = `${rect.top + 4}px`;
+    grip.style.display   = "flex";
+    grip.style.left      = `${gripLeft}px`;
+    grip.style.top       = `${rect.top + 4}px`;
+    insert.style.display = "flex";
+    insert.style.left    = `${insertLeft}px`;
+    insert.style.top     = `${rect.top + 4}px`;
 
     if (highlight) {
-      const editorEl = editorWrapRef.current;
-      const scrollEl = scrollRef.current;
-      if (editorEl && scrollEl) {
-        const editorRect    = editorEl.getBoundingClientRect();
-        const scrollRect    = scrollEl.getBoundingClientRect();
-        const inset         = 4;
-        const clippedTop    = Math.max(rect.top, scrollRect.top);
-        const clippedBottom = Math.min(rect.bottom, scrollRect.bottom);
-        const clippedHeight = clippedBottom - clippedTop;
-        if (clippedHeight <= 0) {
-          highlight.style.display = "none";
-          return;
-        }
+      const inset         = 4;
+      const clippedTop    = Math.max(rect.top, scrollRect.top);
+      const clippedBottom = Math.min(rect.bottom, scrollRect.bottom);
+      const clippedHeight = clippedBottom - clippedTop;
+      if (clippedHeight <= 0) {
+        highlight.style.display = "none";
+      } else {
         highlight.style.display = "block";
         highlight.style.top     = `${clippedTop}px`;
         highlight.style.left    = `${editorRect.left + inset}px`;
@@ -139,10 +169,62 @@ insert.style.top     = `${rect.top + 4}px`;
         highlight.style.height  = `${clippedHeight}px`;
       }
     }
+    return true;
   }, [getEditorLeft, editorWrapRef, scrollRef]);
 
-  // ── scheduleShowHandle ────────────────────────────────────────────────────
+  const startSync = useCallback(() => {
+    if (syncRafRef.current !== null) return;
+    const tick = () => {
+      syncRafRef.current = requestAnimationFrame(tick);
+      const hovered  = hoveredBlockRef.current;
+      const scrollEl = scrollRef.current;
+      const grip     = gripRef.current;
+      const insert   = insertRef.current;
+      if (!hovered || !scrollEl || !grip || !insert) {
+        hoveredBlockRef.current = null;
+        hideAll();
+        return;
+      }
 
+      // Any dialog / palette / full-screen view carries data-overlay-sentinel:
+      // the handle must never be visible while one is open.
+      if (document.querySelector("[data-overlay-sentinel]")) {
+        hoveredBlockRef.current = null;
+        hideAll();
+        return;
+      }
+
+      // Re-anchor (follows sidebar / backlinks / layout shifts).
+      if (!positionHandle(hovered.dom)) {
+        hoveredBlockRef.current = null;
+        hideAll();
+        return;
+      }
+
+      // While a menu is open or a block is being dragged the pointer is
+      // legitimately elsewhere; only the anchor check above applies.
+      if (menuOpenRef.current || draggedDomRef.current) return;
+
+      const { x, y } = pointerRef.current;
+      const el = document.elementFromPoint(x, y);
+      if (!el) { hoveredBlockRef.current = null; hideAll(); return; }
+      if (grip.contains(el) || insert.contains(el)) return;
+      const r = scrollEl.getBoundingClientRect();
+      const inside = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      if (!inside || !scrollEl.contains(el)) {
+        hoveredBlockRef.current = null;
+        hideAll();
+      }
+    };
+    syncRafRef.current = requestAnimationFrame(tick);
+  }, [hideAll, positionHandle, hoveredBlockRef, scrollRef, menuOpenRef]);
+
+  const showHandle = useCallback((dom: HTMLElement) => {
+    if (!positionHandle(dom)) { hideAll(); return; }
+    startSync();
+  }, [positionHandle, hideAll, startSync]);
+
+  // -- scheduleShowHandle
   const cancelShowHandleTimer = useCallback(() => {
     if (showHandleTimerRef.current !== null) {
       clearTimeout(showHandleTimerRef.current);
@@ -158,15 +240,12 @@ insert.style.top     = `${rect.top + 4}px`;
     }, SHOW_HANDLE_DELAY);
   }, [showHandle, cancelShowHandleTimer, isScrollingRef]);
 
-  // ── hideHandle ────────────────────────────────────────────────────────────
-
+  // -- hideHandle
   const hideHandle = useCallback(() => {
     cancelShowHandleTimer();
-    if (gripRef.current)      gripRef.current.style.display      = "none";
-    if (insertRef.current)    insertRef.current.style.display    = "none";
-    if (highlightRef.current) highlightRef.current.style.display = "none"; // T1-1
+    hideAll();
     hoveredBlockRef.current = null;
-  }, [cancelShowHandleTimer, hoveredBlockRef]);
+  }, [cancelShowHandleTimer, hideAll, hoveredBlockRef]);
 
   // ── findInsertionPos ──────────────────────────────────────────────────────
 
@@ -333,7 +412,7 @@ insert.style.top     = `${rect.top + 4}px`;
     const grip = document.createElement("div");
     grip.className = "drag-handle-grip";
     grip.setAttribute("data-drag-handle", "");
-    grip.setAttribute("title", "Drag to move, click to open menu");
+    grip.setAttribute("data-tip", "Drag to move, click to open menu");
     grip.style.cssText = [
       "display:none", "position:fixed", "z-index:100",
       "width:20px", "height:24px",
@@ -368,7 +447,7 @@ insert.style.top     = `${rect.top + 4}px`;
     const insert = document.createElement("div");
     insert.className = "drag-handle-insert";
     insert.setAttribute("data-insert-btn", "");
-    insert.setAttribute("title", "Click to add below, Alt+click to add above");
+    insert.setAttribute("data-tip", "Click to add below, Alt+click to add above");
     insert.style.cssText = [
       "display:none", "position:fixed", "z-index:100",
       "width:20px", "height:24px",
@@ -425,6 +504,47 @@ insert.style.top     = `${rect.top + 4}px`;
     document.body.appendChild(insert);
     insertRef.current = insert;
 
+    // -- Themed tooltip: replaces the native title attribute, which can't be
+    // themed and can linger on screen after its element has been hidden.
+    const tip = document.createElement("div");
+    tip.setAttribute("role", "tooltip");
+    tip.style.cssText = [
+      "display:none", "position:fixed", "z-index:10000", "pointer-events:none",
+      "padding:4px 8px", "border-radius:6px", "font-size:11px", "line-height:1.3",
+      "max-width:220px", "box-shadow:0 4px 12px rgba(0,0,0,0.15)",
+    ].join(";");
+    document.body.appendChild(tip);
+    tipRef.current = tip;
+
+    const attachTip = (el: HTMLElement) => {
+      el.addEventListener("mouseenter", () => {
+        if (menuOpenRef.current || draggedDomRef.current) return;
+        hideTip();
+        tipTimerRef.current = setTimeout(() => {
+          tipTimerRef.current = null;
+          if (el.style.display === "none") return;
+          tip.style.background = "var(--idemora-bg-secondary)";
+          tip.style.color      = "var(--idemora-text-normal)";
+          tip.style.border     = "1px solid var(--idemora-border)";
+          tip.textContent      = el.getAttribute("data-tip") ?? "";
+          const r = el.getBoundingClientRect();
+          tip.style.left    = `${r.right + 8}px`;
+          tip.style.top     = `${r.top}px`;
+          tip.style.display = "block";
+        }, 450);
+      });
+      el.addEventListener("mouseleave", hideTip);
+      el.addEventListener("mousedown",  hideTip);
+    };
+    attachTip(grip);
+    attachTip(insert);
+
+    // -- Pointer tracking (used by the anchor sync loop)
+    const onPointer = (e: MouseEvent) => { pointerRef.current = { x: e.clientX, y: e.clientY }; };
+    const onLeaveWindow = () => { pointerRef.current = { x: -1, y: -1 }; };
+    window.addEventListener("mousemove", onPointer, { passive: true, capture: true });
+    document.documentElement.addEventListener("mouseleave", onLeaveWindow);
+
     // ── Ghost preview ────────────────────────────────────────────────────
     const ghost = document.createElement("div");
     ghost.className     = "drag-ghost";
@@ -447,6 +567,13 @@ insert.style.top     = `${rect.top + 4}px`;
 
     return () => {
       ro?.disconnect();
+      window.removeEventListener("mousemove", onPointer, true);
+      document.documentElement.removeEventListener("mouseleave", onLeaveWindow);
+      if (syncRafRef.current !== null) cancelAnimationFrame(syncRafRef.current);
+      syncRafRef.current = null;
+      if (tipTimerRef.current !== null) clearTimeout(tipTimerRef.current);
+      tip.remove();
+      tipRef.current = null;
       indicator.remove();
       highlight.remove();
       grip.remove();
@@ -463,6 +590,7 @@ insert.style.top     = `${rect.top + 4}px`;
     editorTextColumnRef,
     hoveredBlockRef,
     menuOpenRef,
+    hideTip,
   ]);
 
   return {

@@ -31,7 +31,7 @@ export function KeyboardShortcuts() {
   if (!shortcutsOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
+    <div data-overlay-sentinel className="fixed inset-0 z-50 flex items-center justify-center">
       <div className="absolute inset-0 bg-black/20 /40" />
       <div
         ref={panelRef}

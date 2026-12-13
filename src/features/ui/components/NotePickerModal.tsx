@@ -210,7 +210,7 @@ export function NotePickerModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30"
+      data-overlay-sentinel className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30"
       onClick={onClose}
     >
       <div

@@ -126,7 +126,7 @@ export function EventCreationForm({ initialDate, initialTime, event, onSubmit, o
         />
       )}
 
-      <div className="fixed inset-0 z-50 flex">
+      <div data-overlay-sentinel className="fixed inset-0 z-50 flex">
         {/* Backdrop */}
         <div className="flex-1 bg-black/40" onClick={onClose} />
 

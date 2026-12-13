@@ -239,7 +239,7 @@ export function EventDetail({
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
-    <div className="fixed inset-0 z-50 flex">
+    <div data-overlay-sentinel className="fixed inset-0 z-50 flex">
       <div className="flex-1 bg-black/40" onClick={footerState === "idle" ? onClose : undefined} />
 
       <div className="w-80 h-full bg-idemora-bg-primary border-l border-idemora-border

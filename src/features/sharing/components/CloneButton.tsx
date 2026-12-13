@@ -92,7 +92,7 @@ export function CloneButton({ noteId, title }: Props) {
       </button>
       {phase.kind !== "closed" && (
         <div
-          className="fixed inset-0 flex items-center justify-center"
+          data-overlay-sentinel className="fixed inset-0 flex items-center justify-center"
           style={{ zIndex: 60, background: "rgba(0,0,0,0.5)" }}
           onClick={() => !busy && close()}
         >

@@ -168,13 +168,13 @@ export function NoteLinkView({ node, editor, getPos }: NodeViewProps) {
             zIndex: 9999,
             minWidth: 180,
           }}
-          className="py-1 rounded-lg shadow-xl bg-idemora-bg-primary border border-idemora-border overflow-hidden"
+          className="py-1 rounded-lg shadow-xl bg-idemora-bg-secondary border border-idemora-border overflow-hidden"
         >
           {/* Navigate */}
           {exists && (
             <button
               onMouseDown={(e) => { e.preventDefault(); handleNavigate(); }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-sm text-idemora-text-normal hover:bg-idemora-bg-secondary transition-colors duration-75"
+              className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-sm text-idemora-text-normal hover:bg-black/6 dark:hover:bg-white/7 transition-colors duration-75"
             >
               <svg width="13" height="13" viewBox="0 0 13 13" fill="none" className="shrink-0 text-idemora-text-muted">
                 <path d="M9 4H5a1 1 0 00-1 1v5a1 1 0 001 1h5a1 1 0 001-1V7" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/>

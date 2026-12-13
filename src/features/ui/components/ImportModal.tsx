@@ -406,7 +406,7 @@ export function ImportModal() {
   if (!importOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
+    <div data-overlay-sentinel className="fixed inset-0 z-50 flex items-center justify-center">
       <div className="absolute inset-0 bg-black/30 /50 backdrop-blur-sm" />
       <div ref={panelRef} className="relative w-full max-w-md mx-4 rounded-xl overflow-hidden bg-idemora-bg-primary border-idemora-border  shadow-2xl">
         <div className="flex items-center justify-between px-5 py-4 border-b  border-idemora-border">

@@ -126,7 +126,7 @@ export function MoveBlockModal({ open, onClose, onConfirm }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/20"
+      data-overlay-sentinel className="fixed inset-0 z-50 flex items-center justify-center bg-black/20"
       onClick={onClose}
     >
       <div

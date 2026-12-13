@@ -195,7 +195,7 @@ export function BatchConfirmationModal({ writes, onConfirm, onCancel, onApproveA
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+      data-overlay-sentinel className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
       onClick={onClose}
     >
       <div
@@ -211,7 +211,7 @@ export function BatchConfirmationModal({ writes, onConfirm, onCancel, onApproveA
           </div>
           <button
             onClick={onClose}
-            title="Close"
+            title="Close - decide later"
             className="w-6 h-6 flex items-center justify-center rounded-md text-idemora-text-muted hover:text-idemora-text-normal hover:bg-black/[0.06] dark:hover:bg-white/[0.07] transition-colors duration-100 shrink-0"
           >
             <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
@@ -366,6 +366,14 @@ export function BatchConfirmationModal({ writes, onConfirm, onCancel, onApproveA
             {resolvedCount} of {totalCount} resolved
           </span>
           {anyPending ? (
+            <div className="flex items-center gap-2">
+            <button
+              onClick={() => sorted.filter((w) => w.status === "pending").forEach((w) => onCancel(w.id))}
+              disabled={approvingAll}
+              className="px-3 py-1.5 text-xs font-medium rounded-lg text-idemora-text-muted border border-idemora-border/60 hover:text-idemora-text-normal hover:border-idemora-border disabled:opacity-50 transition-colors duration-100"
+            >
+              Reject all
+            </button>
             <button
               onClick={handleApproveAll}
               disabled={approvingAll}
@@ -378,6 +386,7 @@ export function BatchConfirmationModal({ writes, onConfirm, onCancel, onApproveA
               )}
               Approve all ({sorted.filter((w) => w.status === "pending").length})
             </button>
+            </div>
           ) : (
             <button
               onClick={onClose}

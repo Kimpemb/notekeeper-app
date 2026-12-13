@@ -121,7 +121,7 @@ export function GoalDetail({
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 z-[60] bg-black/40"
+        data-overlay-sentinel className="fixed inset-0 z-[60] bg-black/40"
         onClick={onClose}
       />
 

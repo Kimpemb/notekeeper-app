@@ -429,6 +429,7 @@ function onMouseDown(e: MouseEvent) {
     function onOverlayOpened() {
       cancelDrag();
       hideHandle();
+      if (menuOpenRef.current) closeMenu();
     }
 
     window.addEventListener("idemora:overlay-opened", onOverlayOpened);

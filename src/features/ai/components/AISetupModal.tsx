@@ -78,7 +78,7 @@ function ModalShell({
   onClose:  () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px]">
+    <div data-overlay-sentinel className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px]">
       <div className="relative w-[480px] max-w-[95vw] max-h-[90vh] rounded-xl shadow-2xl overflow-hidden bg-idemora-bg-secondary border border-idemora-border flex flex-col">
         <button
           onClick={onClose}

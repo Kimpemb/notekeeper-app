@@ -392,17 +392,25 @@ export function ChatPanel({ noteId, paneId, embedded = false, onCloseEmbedded }:
   // clicking it, for as long as the chat session is alive.
   const [openBatchId, setOpenBatchId] = useState<string | null>(null);
 
+  // Batches the user has explicitly closed. Without this, closing a modal set
+  // openBatchId to null, the auto-open effect below saw a still-pending batch
+  // and reopened it on the next render, so a pending batch could never be
+  // dismissed or left for later. A dismissed batch stays pending and stays
+  // reachable through its BatchSummaryChip; it just never auto-opens again.
+  const [dismissedBatchIds, setDismissedBatchIds] = useState<Set<string>>(new Set());
+
   useEffect(() => {
     if (openBatchId) return; // don't steal focus from something the user is actively reviewing
     const groups = groupPendingWritesByBatch([...pendingWrites.values()]);
     const nextPendingBatch = groups
       .filter((g) => {
+        if (dismissedBatchIds.has(g[0].batchId)) return false
         const active = g.filter((w) => w.status !== "cancelled")
         return active.length > 1 && active.some((w) => w.status === "pending")
       })
       .sort((a, b) => a[0].createdAt - b[0].createdAt)[0];
     if (nextPendingBatch) setOpenBatchId(nextPendingBatch[0].batchId);
-  }, [pendingWrites, openBatchId]);
+  }, [pendingWrites, openBatchId, dismissedBatchIds]);
   const { toasts, addToast } = useToasts();
 
   const messagesEndRef    = useRef<HTMLDivElement>(null);
@@ -1189,6 +1197,16 @@ useEffect(() => {
   }
 
   function handleStop() {
+    // The tool loop in chat.ts is parked on awaitWriteDecision() while writes
+    // are pending. Aborting the stream alone never resolves those promises, so
+    // the writes stayed "pending" (and blocked new writes for this note) until
+    // the 5-minute expiry. Cancel them so the loop unwinds.
+    {
+      const gate = useConfirmationGate.getState();
+      for (const pw of gate.pendingWrites.values()) {
+        if (pw.status === "pending" && pw.noteId === noteId) gate.cancelWrite(pw.id);
+      }
+    }
     void import("@/features/ai/lib/chat").then((m) => m.abortActiveChatStream()) // STREAM-STOP
     abortRef.current?.abort()
     abortRef.current = null
@@ -1695,6 +1713,7 @@ onRetry={msg.role === "user" ? () => handleRetry(msg.id, msg.content) : undefine
                                   // Collapse to a chip — do NOT delete from pendingWrites.
                                   // The batch (and its previews) stays reachable for the
                                   // rest of the session via the chip's "View" click.
+                                  setDismissedBatchIds((prev) => new Set(prev).add(batchId))
                                   setOpenBatchId(null)
                                 }}
                               />

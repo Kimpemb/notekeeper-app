@@ -400,13 +400,13 @@ export function useBlockMenu({
     anchorBtn: HTMLElement,
     editor: Editor,
     nodePos: number,
-    dark: boolean,
+    _dark: boolean,
   ) => {
     const sub = submenuRef.current;
     if (!sub) return;
 
-    sub.style.background = dark ? "#1c1c1e" : "#ffffff";
-    sub.style.border     = `1px solid ${dark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)"}`;
+    sub.style.background = "var(--idemora-bg-secondary)";
+    sub.style.border     = "1px solid var(--idemora-border)";
     sub.style.boxShadow  = "0 4px 24px rgba(0,0,0,0.12),0 1px 4px rgba(0,0,0,0.06)";
     sub.innerHTML        = "";
 
@@ -426,17 +426,17 @@ export function useBlockMenu({
         "cursor:pointer",
         "text-align:left",
         "transition:background 80ms ease",
-        `color:${dark ? "#e4e4e7" : "#1c1c1e"}`,
+        "color:var(--idemora-text-normal)",
       ].join(";");
 
       const swatch = item.color
         ? `<span style="width:12px;height:12px;border-radius:3px;background:${item.color};flex-shrink:0;border:1px solid rgba(0,0,0,0.12)"></span>`
-        : `<span style="width:12px;height:12px;border-radius:3px;border:1.5px dashed ${dark ? "rgba(255,255,255,0.3)" : "rgba(0,0,0,0.25)"};flex-shrink:0"></span>`;
+        : `<span style="width:12px;height:12px;border-radius:3px;border:1.5px dashed rgba(var(--tint),0.3);flex-shrink:0"></span>`;
 
       btn.innerHTML = `${swatch}<span>${item.label}</span>`;
 
       btn.addEventListener("mouseenter", () => {
-        btn.style.background = dark ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.05)";
+        btn.style.background = "rgba(var(--tint),0.07)";
       });
       btn.addEventListener("mouseleave", () => {
         btn.style.background = "transparent";
@@ -499,8 +499,8 @@ export function useBlockMenu({
     highlight.style.opacity    = "1";
 
     // Menu shell
-    menu.style.background = dark ? "#1c1c1e" : "#ffffff";
-    menu.style.border     = `1px solid ${dark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)"}`;
+    menu.style.background = "var(--idemora-bg-secondary)";
+    menu.style.border     = "1px solid var(--idemora-border)";
     menu.style.boxShadow  = "0 4px 24px rgba(0,0,0,0.12),0 1px 4px rgba(0,0,0,0.06)";
     menu.innerHTML        = "";
 
@@ -509,7 +509,7 @@ export function useBlockMenu({
     for (const item of MENU_ITEMS) {
       if (item.separator) {
         const sep = document.createElement("div");
-        sep.style.cssText = `height:1px;background:${dark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.07)"};margin:3px 0;`;
+        sep.style.cssText = "height:1px;background:var(--idemora-border);margin:3px 0;";
         menu.appendChild(sep);
       }
 
@@ -530,7 +530,7 @@ export function useBlockMenu({
         "transition:background 80ms ease",
         item.danger
           ? `color:${dark ? "#f87171" : "#dc2626"}`
-          : `color:${dark ? "#e4e4e7" : "#1c1c1e"}`,
+          : "color:var(--idemora-text-normal)",
       ].join(";");
 
       const chevron = item.hasSubmenu
@@ -546,7 +546,7 @@ export function useBlockMenu({
       `;
 
       btn.addEventListener("mouseenter", () => {
-        btn.style.background = dark ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.05)";
+        btn.style.background = "rgba(var(--tint),0.07)";
 
         if (item.hasSubmenu && item.submenuItems) {
           activeSubmenuBtn = btn;

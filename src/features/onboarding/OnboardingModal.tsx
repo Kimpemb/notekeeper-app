@@ -54,7 +54,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/45 flex items-center justify-center z-50 p-6">
+    <div data-overlay-sentinel className="fixed inset-0 bg-black/45 flex items-center justify-center z-50 p-6">
       <div className="bg-idemora-bg-primary border-idemora-border rounded-2xl w-full max-w-[480px] p-8 relative shadow-2xl">
         {/* Skip button */}
         <button

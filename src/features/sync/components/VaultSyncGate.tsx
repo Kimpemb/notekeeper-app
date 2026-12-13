@@ -19,7 +19,7 @@ export function VaultSyncGate() {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 backdrop-blur-sm">
+    <div data-overlay-sentinel className="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 backdrop-blur-sm">
       <div className="mx-4 w-full max-w-md rounded-xl border border-idemora-border bg-idemora-bg-primary p-5 shadow-2xl">
         <h2 className="text-base font-semibold text-idemora-text-normal">Set up this device</h2>
         <VaultSyncPrompt vault={vault} />
