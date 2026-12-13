@@ -174,7 +174,7 @@ export function NoteTreeItem({
   const toggleNoteSelection  = useUIStore((s) => s.toggleNoteSelection);
   const selectNoteRange      = useUIStore((s) => s.selectNoteRange);
   const clearSelection       = useUIStore((s) => s.clearSelection);
-  const selectedNoteIds      = useUIStore((s) => s.selectedNoteIds);
+ 
 
   const [contextMenu, setContextMenu] = useState<ContextMenuPos | null>(null);
   const [renaming, setRenaming]       = useState(false);
@@ -185,6 +185,8 @@ export function NoteTreeItem({
   // How many notes are selected, but only for rows that are themselves selected (cheap primitive selector).
   const multiCount = useUIStore((s) => (s.selectedNoteIds.has(noteId) ? s.selectedNoteIds.size : 0));
   const [moveOpen, setMoveOpen]               = useState(false);
+  // Ids to move when the right-clicked note is part of a multi-selection; null = just this note.
+  const [moveIds, setMoveIds]                 = useState<string[] | null>(null);
   const [ragExcludeOpen, setRagExcludeOpen]   = useState(false);
   const [shareOpen, setShareOpen]             = useState(false);
   const copyIds = useCopyIdStore((s) => s.ids);
@@ -346,10 +348,13 @@ export function NoteTreeItem({
         setContextMenu(null);
         setShareOpen(true);
         break;
-      case "move":
+      case "move": {
+        const sel = useUIStore.getState().selectedNoteIds;
+        setMoveIds(sel.has(noteId) && sel.size > 1 ? [...sel] : null);
         setContextMenu(null);
         setMoveOpen(true);
         break;
+      }
       case "trash": {
         const sel = useUIStore.getState().selectedNoteIds;
         setTrashIds(sel.has(noteId) && sel.size > 1 ? [...sel] : null);
@@ -413,7 +418,7 @@ export function NoteTreeItem({
       return;
     }
 
-    if (selectedNoteIds.size > 0) clearSelection();
+    if (useUIStore.getState().selectedNoteIds.size > 0) clearSelection();
     setFocusedNoteId(noteId);
 
     if (isActive) {
@@ -660,14 +665,19 @@ export function NoteTreeItem({
             onClick={() => triggerItem("rag-exclude")}
           />
           <div className="my-1 border-t border-idemora-border" />
-          <CtxItem label="Move"                id="move"                 focused={focusedItem === "move"}                 onHover={() => setFocusedItem("move")}                 onClick={() => triggerItem("move")} suffix="›" />
+          <CtxItem label={multiCount > 1 ? `Move ${multiCount} notes` : "Move"} id="move"                 focused={focusedItem === "move"}                 onHover={() => setFocusedItem("move")}                 onClick={() => triggerItem("move")} suffix="›" />
           <div className="my-1 border-t border-idemora-border" />
           <CtxItem label={multiCount > 1 ? `Move ${multiCount} notes to Trash` : "Move to Trash"} id="trash"                focused={focusedItem === "trash"}                onHover={() => setFocusedItem("trash")}                onClick={() => triggerItem("trash")} danger />
         </div>
       )}
 
       {moveOpen && (
-        <MoveNoteModal open={moveOpen} noteId={noteId} onClose={() => setMoveOpen(false)} />
+        <MoveNoteModal
+          open={moveOpen}
+          noteId={noteId}
+          noteIds={moveIds ?? undefined}
+          onClose={() => { setMoveOpen(false); setMoveIds(null); }}
+        />
       )}
 
       {shareOpen && (

@@ -526,9 +526,9 @@ useEffect(() => {
       e.preventDefault();
       const ui = useUIStore.getState();
       // Same tab handling as new note in new tab, but top-level: notepads never get a parent.
-      if (ui.splitOpen && ui.activePaneId === 2) ui.openEmptyTabInPane2();
-      else ui.openEmptyTab();
-      useNoteStore.getState().createNote({ title: "Notepad", source_type: "notepad", rag_excluded: 1 });
+      const pane = ui.splitOpen && ui.activePaneId === 2 ? 2 : 1;
+      const tab = pane === 2 ? ui.openEmptyTabInPane2() : ui.openEmptyTab();
+      useNoteStore.getState().createNote({ title: "Notepad", source_type: "notepad", rag_excluded: 1 }, { tabId: tab.id, pane });
       return;
     }
     if (ctrl && !e.altKey && e.key.toLowerCase() === "n") {
@@ -609,10 +609,11 @@ if (ctrl && e.shiftKey && e.key.toLowerCase() === "c") {
   async function createNewNoteInNewTab(asChild = true) {
     const parentId = asChild ? (useNoteStore.getState().activeNoteId ?? undefined) : undefined;
     const ui = useUIStore.getState();
-    // Open an empty tab first; createNote then fills it via replaceTab / replacePane2Tab
-    if (ui.splitOpen && ui.activePaneId === 2) ui.openEmptyTabInPane2();
-    else ui.openEmptyTab();
-    await useNoteStore.getState().createNote(parentId ? { parent_id: parentId } : {});
+    // Open an empty tab first; createNote then fills THAT tab by id, so rapid
+    // presses cannot fill each other's tabs.
+    const pane = ui.splitOpen && ui.activePaneId === 2 ? 2 : 1;
+    const tab = pane === 2 ? ui.openEmptyTabInPane2() : ui.openEmptyTab();
+    await useNoteStore.getState().createNote(parentId ? { parent_id: parentId } : {}, { tabId: tab.id, pane });
   }
 
   function noteSlug(title: string): string {

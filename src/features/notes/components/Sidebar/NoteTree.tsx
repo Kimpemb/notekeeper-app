@@ -37,7 +37,7 @@ export function NoteTree({ sortOrder }: NoteTreeProps) {
   const setActive    = useNoteStore((s) => s.setActiveNote);
   const activeTag    = useUIStore((s) => s.activeTag);
   const setActiveTag = useUIStore((s) => s.setActiveTag);
-  const selectedNoteIds    = useUIStore((s) => s.selectedNoteIds);
+ 
   const clearSelection     = useUIStore((s) => s.clearSelection);
   const toggleNoteSelection = useUIStore((s) => s.toggleNoteSelection);
   const replaceTab         = useUIStore((s) => s.replaceTab);
@@ -45,6 +45,9 @@ export function NoteTree({ sortOrder }: NoteTreeProps) {
   const [drag, setDrag]                 = useState<DragState | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen]   = useState(false);
+  // The count only matters while the confirm dialog is open. Reading it as a
+  // number keeps the tree from re-rendering on every Ctrl+click.
+  const selectionCount = useUIStore((s) => (confirmOpen ? s.selectedNoteIds.size : 0));
 
   // Keyboard nav state — which item currently has sidebar focus.
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null);
@@ -246,7 +249,7 @@ export function NoteTree({ sortOrder }: NoteTreeProps) {
   const pinnedNotes = sortNotes(notes.filter((n) => n.parent_id === null && pinnedIds.has(n.id)));
   const unpinnedNotes = sortNotes(notes.filter((n) => n.parent_id === null && !pinnedIds.has(n.id)));
   const flatOrderedIds = [...pinnedNotes, ...unpinnedNotes].map((n) => n.id);
-  const selectionCount = selectedNoteIds.size;
+ 
 
   if (pinnedNotes.length === 0 && unpinnedNotes.length === 0) {
     return (

@@ -1,6 +1,7 @@
 // src/features/ui/components/MoveNoteModal.tsx
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { useUIStore } from "@/features/ui/store/useUIStore";
 import type { Note } from "@/types";
 import { useCopyIdStore } from "@/features/sharing/store/useCopyIdStore";
 import { isInsidePublished } from "@/features/sharing/lib/publishedGuard";
@@ -8,13 +9,18 @@ import { isInsidePublished } from "@/features/sharing/lib/publishedGuard";
 interface Props {
   open: boolean;
   noteId: string;
+  /** When more than one id is given, all of them are moved together. */
+  noteIds?: string[];
   onClose: () => void;
 }
 
-export function MoveNoteModal({ open, noteId, onClose }: Props) {
+export function MoveNoteModal({ open, noteId, noteIds, onClose }: Props) {
   const notes    = useNoteStore((s) => s.notes);
   const moveNote = useNoteStore((s) => s.moveNote);
+  const moveNotes = useNoteStore((s) => s.moveNotes);
   const copyIds  = useCopyIdStore((s) => s.ids);
+
+  const ids = useMemo(() => (noteIds && noteIds.length > 1 ? noteIds : [noteId]), [noteIds, noteId]);
 
   const [query, setQuery]             = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -56,7 +62,12 @@ export function MoveNoteModal({ open, noteId, onClose }: Props) {
       return result;
     }
 
-    const excluded = new Set([noteId, ...descendants(noteId)]);
+    // A note cannot move into itself or anything inside it, for every note being moved.
+    const excluded = new Set<string>();
+    for (const id of ids) {
+      excluded.add(id);
+      for (const d of descendants(id)) excluded.add(d);
+    }
 
     function breadcrumb(n: Note): string {
       const parts: string[] = [];
@@ -79,12 +90,12 @@ export function MoveNoteModal({ open, noteId, onClose }: Props) {
       )
       .map((n) => ({ id: n.id, title: n.title, breadcrumb: breadcrumb(n) }));
 
-    const rootOption = note.parent_id !== null
+    const rootOption = ids.some((id) => (noteMap.get(id)?.parent_id ?? null) !== null)
       ? [{ id: "__root__", title: "Root level", breadcrumb: "Move to top level" }]
       : [];
 
     return [...rootOption, ...list];
-  }, [notes, noteId, open, copyIds]);
+  }, [notes, noteId, ids, open, copyIds]);
 
   // ── Improved search ranking ────────────────────────────────────────────────
   const getFiltered = useCallback(() => {
@@ -190,7 +201,28 @@ export function MoveNoteModal({ open, noteId, onClose }: Props) {
 
   async function confirmMove(targetId: string) {
     const newParent = targetId === "__root__" ? null : targetId;
-    try { await moveNote(noteId, newParent); } catch { /* circular guard */ }
+    const byId = new Map(useNoteStore.getState().notes.map((n) => [n.id, n]));
+    const chosen = new Set(ids);
+    // A chosen note whose ancestor is also chosen travels with that ancestor, so keep it there.
+    const hasChosenAncestor = (id: string) => {
+      let p = byId.get(id)?.parent_id ?? null;
+      let guard = 0;
+      while (p && guard++ < 1000) {
+        if (chosen.has(p)) return true;
+        p = byId.get(p)?.parent_id ?? null;
+      }
+      return false;
+    };
+    const toMove = ids.filter(
+      (id) => byId.has(id) && !hasChosenAncestor(id) && (byId.get(id)?.parent_id ?? null) !== newParent,
+    );
+    if (toMove.length > 1) {
+      // Batched: the tree updates at once and the DB work finishes in the background.
+      void moveNotes(toMove, newParent).catch(console.error);
+    } else if (toMove.length === 1) {
+      try { await moveNote(toMove[0], newParent); } catch { /* circular guard */ }
+    }
+    if (ids.length > 1) useUIStore.getState().clearSelection();
     onCloseRef.current();
   }
 

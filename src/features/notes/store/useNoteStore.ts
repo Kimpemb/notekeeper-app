@@ -85,7 +85,7 @@ interface NoteStore {
   setActiveNote: (id: string | null, skipHistory?: boolean) => void;
   recordVisit: (id: string) => Promise<void>;
   updateCanvasStateInMemory: (id: string, canvasState: string) => void;
-  createNote: (input?: CreateNoteInput) => Promise<Note>;
+  createNote: (input?: CreateNoteInput, opts?: { tabId?: string; pane?: 1 | 2 }) => Promise<Note>;
   createNoteFromTemplate: (template: Template, input?: CreateNoteInput) => Promise<Note>;
   createOrOpenDailyNote: () => Promise<Note>;
   createChildNote: (parentId: string, title?: string) => Promise<Note>;
@@ -99,6 +99,7 @@ interface NoteStore {
   permanentlyDeleteNote: (id: string) => Promise<void>;
   emptyTrash: () => Promise<void>;
   moveNote: (id: string, newParentId: string | null) => Promise<void>;
+  moveNotes: (ids: string[], newParentId: string | null) => Promise<void>;
   reorderNote: (draggedId: string, targetId: string, section: "pinned" | "notes") => Promise<void>;
   refreshNote: (id: string) => Promise<void>;
   addNoteToStore: (note: Note) => void;
@@ -122,16 +123,28 @@ interface NoteStore {
   setRagExcluded: (noteId: string, excluded: boolean, cascade?: boolean) => Promise<void>;
 }
 
-function nextUntitledName(notes: Note[]): string {
+ 
+
+// Numbers handed out but not yet in the store (creation is async), so rapid
+// Ctrl+N presses cannot pick the same Untitled-N.
+const reservedUntitled = new Set<number>();
+
+function claimUntitledName(notes: Note[]): string {
   const pattern = /^Untitled-(\d+)$/;
-  const used = new Set<number>();
+  const used = new Set<number>(reservedUntitled);
   for (const note of notes) {
     const match = note.title.match(pattern);
     if (match) used.add(parseInt(match[1], 10));
   }
   let n = 1;
   while (used.has(n)) n++;
+  reservedUntitled.add(n);
   return `Untitled-${n}`;
+}
+
+function releaseUntitled(title: string) {
+  const match = title.match(/^Untitled-(\d+)$/);
+  if (match) reservedUntitled.delete(parseInt(match[1], 10));
 }
 
 function collectDescendants(id: string, notes: Note[]): Set<string> {
@@ -244,14 +257,29 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
     await get().loadRecentVisits();
   },
 
-  createNote: async (input = {}) => {
-    const title = input.title ?? nextUntitledName(get().notes);
-    const note = await dbCreateNote({ ...input, title });
-    set((state) => ({ notes: [...state.notes, note] }));
-    get().setActiveNote(note.id);
+  createNote: async (input = {}, opts) => {
+    const claimed = input.title ? null : claimUntitledName(get().notes);
+    const title = input.title ?? claimed!;
+    let note: Note;
+    try {
+      note = await dbCreateNote({ ...input, title });
+      set((state) => ({ notes: [...state.notes, note] }));
+    } finally {
+      if (claimed) releaseUntitled(claimed);
+    }
+    if (!opts?.tabId) get().setActiveNote(note.id);
 
     const { useUIStore } = await import("@/features/ui/store/useUIStore");
     const ui = useUIStore.getState();
+    if (opts?.tabId) {
+      // Fill the exact tab this press opened; only take focus if it is still the active tab.
+      const pane = opts.pane ?? 1;
+      ui.fillTab(pane, opts.tabId, note.id);
+      const live = useUIStore.getState();
+      const stillActive = pane === 2 ? live.pane2ActiveTabId === opts.tabId : live.activeTabId === opts.tabId;
+      if (stillActive) get().setActiveNote(note.id);
+      return note;
+    }
     if (ui.activePaneId === 2) {
       ui.replacePane2Tab(note.id);
     } else {
@@ -262,11 +290,16 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
   },
 
   createNoteFromTemplate: async (template, input = {}) => {
-    const baseTitle = input.title ?? (template.defaultTitle || nextUntitledName(get().notes));
+    const claimed = input.title == null && !template.defaultTitle ? claimUntitledName(get().notes) : null;
+    const baseTitle = input.title ?? (template.defaultTitle || claimed!);
     const content = JSON.stringify(template.content);
-    const note = await dbCreateNote({ ...input, title: baseTitle, content });
-    set((state) => ({ notes: [...state.notes, note] }));
-    return note;
+    try {
+      const note = await dbCreateNote({ ...input, title: baseTitle, content });
+      set((state) => ({ notes: [...state.notes, note] }));
+      return note;
+    } finally {
+      if (claimed) releaseUntitled(claimed);
+    }
   },
 
   createOrOpenDailyNote: async () => {
@@ -304,9 +337,15 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
   },
 
   createChildNote: async (parentId, title?) => {
-    const resolvedTitle = title ?? nextUntitledName(get().notes);
-    const note = await dbCreateNote({ parent_id: parentId, title: resolvedTitle });
-    set((state) => ({ notes: [...state.notes, note] }));
+    const claimed = title == null ? claimUntitledName(get().notes) : null;
+    const resolvedTitle = title ?? claimed!;
+    let note: Note;
+    try {
+      note = await dbCreateNote({ parent_id: parentId, title: resolvedTitle });
+      set((state) => ({ notes: [...state.notes, note] }));
+    } finally {
+      if (claimed) releaseUntitled(claimed);
+    }
     get().setActiveNote(note.id);
 
     const { useUIStore } = await import("@/features/ui/store/useUIStore");
@@ -566,6 +605,128 @@ moveNote: async (id, newParentId) => {
     })
   );
 },
+
+  // Moves several notes in one pass. The tree updates once, immediately (optimistic), and each
+  // affected parent note is read and written once, instead of once per moved note.
+  moveNotes: async (ids, newParentId) => {
+    const allNotes = get().notes;
+    const before = new Map(allNotes.map((n) => [n.id, n]));
+    const requested = ids.filter(
+      (id) =>
+        before.has(id) &&
+        id !== newParentId &&
+        !(newParentId && collectDescendants(id, allNotes).has(newParentId)),
+    );
+    if (requested.length === 0) return;
+    const requestedSet = new Set(requested);
+
+    // Optimistic: show every note in its new place right away.
+    set((state) => ({
+      notes: state.notes.map((n) => (requestedSet.has(n.id) ? { ...n, parent_id: newParentId } : n)),
+    }));
+
+    const moved: { id: string; oldParentId: string | null }[] = [];
+    const failed: string[] = [];
+    for (const id of requested) {
+      try {
+        await dbMoveNote(id, newParentId);
+        moved.push({ id, oldParentId: before.get(id)?.parent_id ?? null });
+      } catch {
+        failed.push(id); // notepad / published / circular guard
+      }
+    }
+    if (failed.length > 0) {
+      const failedSet = new Set(failed);
+      set((state) => ({
+        notes: state.notes.map((n) =>
+          failedSet.has(n.id) ? { ...n, parent_id: before.get(n.id)?.parent_id ?? null } : n,
+        ),
+      }));
+    }
+    if (moved.length === 0) return;
+
+    const { getNoteContent, updateNote: dbUpdate } = await import("@/features/notes/db/queries");
+    type Block = { type: string; attrs?: { noteId?: string }; content?: unknown[] };
+    const isLink = (node: unknown) => {
+      const b = node as Block;
+      return b.type === "subPage" || b.type === "pdfLink";
+    };
+    const contentUpdates = new Map<string, string>();
+
+    // Destination parent: add one block per moved note, in a single write.
+    if (newParentId) {
+      const { content } = await getNoteContent(newParentId);
+      if (content) {
+        try {
+          const doc = JSON.parse(content) as { type: string; content: unknown[] };
+          const present = new Set<string>();
+          for (const node of doc.content ?? []) {
+            const b = node as Block;
+            if (isLink(node) && b.attrs?.noteId) present.add(b.attrs.noteId);
+          }
+          const newBlocks = moved
+            .filter((m) => !present.has(m.id))
+            .map((m) => {
+              const note = before.get(m.id);
+              return note?.source_type === "pdf"
+                ? { type: "pdfLink", attrs: { noteId: m.id, title: note.title } }
+                : { type: "subPage", attrs: { noteId: m.id, title: note?.title ?? "Untitled", mode: "display" } };
+            });
+          if (newBlocks.length > 0) {
+            const last = doc.content[doc.content.length - 1] as Block | undefined;
+            const lastIsEmptyPara = last?.type === "paragraph" && (!last.content || last.content.length === 0);
+            if (lastIsEmptyPara) doc.content.splice(doc.content.length - 1, 0, ...newBlocks);
+            else doc.content.push(...newBlocks);
+            contentUpdates.set(newParentId, JSON.stringify(doc));
+          }
+        } catch { /* malformed content: skip */ }
+      }
+    }
+
+    // Source parents: remove every moved note's block, one write per parent.
+    const byOldParent = new Map<string, Set<string>>();
+    for (const m of moved) {
+      if (!m.oldParentId) continue;
+      let group = byOldParent.get(m.oldParentId);
+      if (!group) { group = new Set<string>(); byOldParent.set(m.oldParentId, group); }
+      group.add(m.id);
+    }
+    for (const [parentId, group] of byOldParent) {
+      const { content } = await getNoteContent(parentId);
+      if (!content) continue;
+      try {
+        const doc = JSON.parse(content) as { type: string; content: unknown[] };
+        const filtered = doc.content.filter((node) => {
+          const b = node as Block;
+          return !(isLink(node) && b.attrs?.noteId && group.has(b.attrs.noteId));
+        });
+        if (filtered.length !== doc.content.length) {
+          contentUpdates.set(parentId, JSON.stringify({ ...doc, content: filtered }));
+        }
+      } catch { /* malformed content: skip */ }
+    }
+
+    for (const [noteId, content] of contentUpdates) {
+      await dbUpdate(noteId, { content });
+    }
+    if (contentUpdates.size > 0) {
+      const now = Date.now();
+      set((state) => ({
+        notes: state.notes.map((n) => {
+          const c = contentUpdates.get(n.id);
+          return c !== undefined ? { ...n, content: c, updated_at: now } : n;
+        }),
+      }));
+    }
+
+    for (const m of moved) {
+      window.dispatchEvent(
+        new CustomEvent("idemora:note-moved", {
+          detail: { noteId: m.id, oldParentId: m.oldParentId, newParentId },
+        }),
+      );
+    }
+  },
 
   refreshNote: async (id) => {
     const updated = await getNoteById(id);

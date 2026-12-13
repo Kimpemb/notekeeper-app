@@ -357,7 +357,9 @@ interface UIStore {
   setPane2ActiveTab: (tabId: string) => void;
   closePane2Tab: (tabId: string) => void;
   openTabInPane2: (noteId: string) => void;
-  openEmptyTabInPane2: () => void;
+  openEmptyTabInPane2: () => Tab;
+  /** Fills one specific empty tab with a note. No-op if that tab has been closed. */
+  fillTab: (pane: 1 | 2, tabId: string, noteId: string) => void;
   replacePane2Tab: (noteId: string) => void;
   activePaneId: 1 | 2;
   setActivePaneId: (pane: 1 | 2) => void;
@@ -934,6 +936,20 @@ closeCalendar: () => {
       const tab: Tab = { id: makeTabId(), noteId: null };
       const next = [...pane2Tabs, tab];
       set({ pane2Tabs: next, pane2ActiveTabId: tab.id });
+      saveSession(get());
+      return tab;
+    },
+
+    fillTab: (pane, tabId, noteId) => {
+      if (pane === 2) {
+        const { pane2Tabs } = get();
+        if (!pane2Tabs.some((t) => t.id === tabId)) return;
+        set({ pane2Tabs: pane2Tabs.map((t) => (t.id === tabId ? navigateTab(t, noteId) : t)) });
+      } else {
+        const { tabs } = get();
+        if (!tabs.some((t) => t.id === tabId)) return;
+        set({ tabs: tabs.map((t) => (t.id === tabId ? navigateTab(t, noteId) : t)) });
+      }
       saveSession(get());
     },
 
