@@ -16,7 +16,7 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { Extension } from "@tiptap/core";
+import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useUIStore } from "@/features/ui/store/useUIStore";
 import { consumeBodyFocus } from "@/features/ui/lib/bodyFocusIntent";
@@ -39,6 +39,7 @@ import { UndoRedoScrollExtension } from "./undoRedoScroll";
 import { buildInitialContent, syncSubPagesIntoEditor } from "./subPageSync";
 import { PDFLinkNode } from "./PDFLinkNode";
 import { FrontmatterEditor } from "./FrontmatterEditor";
+import { readTaskListSortState, type TaskListSortState } from "./taskListSort";
 import { BlockRefSuggest } from "./BlockRefSuggest";
 import { useDragReorder } from "@/features/editor/hooks/useDragReorder";
 import { Breadcrumb } from "./Breadcrumb";
@@ -220,7 +221,24 @@ const [contentReady, setContentReady] = useState(!isEmptyContent && !isStaleCont
   const [blockRefQuery, setBlockRefQuery] = useState("");
   const blockRefTriggerStart              = useRef<number | null>(null);
 
-  const [taskListToolbarPos, setTaskListToolbarPos] = useState<{ top: number; left: number } | null>(null);
+  // Sort pill for the task list around the caret. Coordinates are relative to
+  // pillAnchorRef, which sits at the top of the scrolling content, so the pill
+  // scrolls with the list instead of staying fixed on screen.
+  const [taskListPill, setTaskListPill] = useState<TaskListPill | null>(null);
+  const pillAnchorRef = useRef<HTMLDivElement>(null);
+  const pillRafRef    = useRef<number | null>(null);
+  const pillEditorRef = useRef<TiptapEditor | null>(null);
+  const schedulePillUpdate = useCallback((e: TiptapEditor) => {
+    pillEditorRef.current = e;
+    if (pillRafRef.current !== null) return;
+    pillRafRef.current = requestAnimationFrame(() => {
+      pillRafRef.current = null;
+      const ed = pillEditorRef.current;
+      if (!ed || ed.isDestroyed) return;
+      const next = computeTaskListPill(ed, pillAnchorRef.current);
+      setTaskListPill((prev) => (sameTaskListPill(prev, next) ? prev : next));
+    });
+  }, []);
 
   const loadNoteContent = useNoteStore((s) => s.loadNoteContent);
 
@@ -291,23 +309,7 @@ const initialContent = buildInitialContent(
       if (slashFromBubble.current) return;
       const { from, to, $from } = e.state.selection;
 
-      let foundTaskList = false;
-      for (let depth = $from.depth; depth > 0; depth--) {
-        const node = $from.node(depth);
-        if (node.type.name === "taskList") {
-          foundTaskList = true;
-          const taskListPos = $from.before(depth);
-          try {
-            const domNode = e.view.nodeDOM(taskListPos) as HTMLElement | null;
-            if (domNode) {
-              const rect = domNode.getBoundingClientRect();
-              setTaskListToolbarPos({ top: rect.top - 32, left: rect.left });
-            }
-          } catch { /**/ }
-          break;
-        }
-      }
-      if (!foundTaskList) setTaskListToolbarPos(null);
+      schedulePillUpdate(e);
 
       if (from === to) { setHasSelection(false); setBubblePos(null); bubblePosRef.current = null; return; }
       const selectedNodeType = $from.nodeAfter?.type.name ?? "";
@@ -320,6 +322,7 @@ const initialContent = buildInitialContent(
       setHasSelection(true); setBubblePos(pos); bubblePosRef.current = pos;
     },
     onUpdate: ({ editor: e }) => {
+      schedulePillUpdate(e);
       const { state } = e;
       const { from }  = state.selection;
 
@@ -475,6 +478,18 @@ useEffect(() => {
       finishBlankHandoff(paneId);
     }, 50);
   }, [editor]);
+
+  // The pill is placed in content coordinates, so it only needs re-measuring
+  // when layout changes: content above the list resizing, or the pane resizing.
+  useEffect(() => {
+    if (!editor || typeof ResizeObserver === "undefined") return;
+    let root: HTMLElement | null = null;
+    try { root = editor.view.dom as HTMLElement; } catch { /* view not mounted yet */ }
+    const ro = new ResizeObserver(() => schedulePillUpdate(editor));
+    if (root) ro.observe(root);
+    if (scrollRef.current) ro.observe(scrollRef.current);
+    return () => ro.disconnect();
+  }, [editor, schedulePillUpdate]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -1031,25 +1046,6 @@ if (!contentReady) return null;
           <FindReplace editor={editor} focusSignal={findFocus.tick} focusTarget={findFocus.target} onClose={() => setFindReplaceOpen(false)} />
         )}
 
-        {editor && taskListToolbarPos && isActiveTab && (
-          <div
-            style={{ position: "fixed", top: taskListToolbarPos.top, left: taskListToolbarPos.left, zIndex: 40 }}
-            onMouseDown={(e) => e.preventDefault()}
-          >
-            <button
-              onClick={handleSortTaskList}
-              title="Sort: unchecked first, checked last"
-              className="flex items-center gap-1.5 px-2.5 h-6 rounded-full text-xs font-medium transition-all duration-150 border bg-idemora-bg-primary text-idemora-text-muted hover:text-idemora-text-normal hover:bg-idemora-bg-secondary border-idemora-border shadow-sm"
-            >
-              <svg width="11" height="11" viewBox="0 0 11 11" fill="none">
-                <path d="M1.5 3h5M1.5 5.5h3.5M1.5 8h2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/>
-                <path d="M8.5 2v7M8.5 9l-1.5-1.5M8.5 9l1.5-1.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-              Sort
-            </button>
-          </div>
-        )}
-
         {editor && hasSelection && bubblePos && (
           <div
             style={{ position: "fixed", top: bubblePos.top, left: bubblePos.left, zIndex: 40 }}
@@ -1081,6 +1077,30 @@ if (!contentReady) return null;
         )}
 
         <div className="flex-1 overflow-y-auto" ref={scrollRef}>
+          {/* Zero-height origin for the Sort pill: absolutely positioned children scroll with the content. */}
+          <div ref={pillAnchorRef} style={{ position: "relative", height: 0 }}>
+            {editor && taskListPill && isActiveTab && (
+              <div
+                style={{
+                  position: "absolute", zIndex: 40, top: taskListPill.top,
+                  ...(taskListPill.left !== null ? { left: taskListPill.left } : { right: taskListPill.right ?? 0 }),
+                }}
+                onMouseDown={(e) => e.preventDefault()}
+              >
+                <button
+                  onClick={handleSortTaskList}
+                  title={SORT_PILL_TITLES[taskListPill.sortState]}
+                  className="flex items-center gap-1.5 px-2.5 h-6 rounded-full text-xs font-medium whitespace-nowrap transition-all duration-150 border bg-idemora-bg-primary text-idemora-text-muted hover:text-idemora-text-normal hover:bg-idemora-bg-secondary border-idemora-border shadow-sm"
+                >
+                  <svg width="11" height="11" viewBox="0 0 11 11" fill="none">
+                    <path d="M1.5 3h5M1.5 5.5h3.5M1.5 8h2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/>
+                    <path d="M8.5 2v7M8.5 9l-1.5-1.5M8.5 9l1.5-1.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
+                  </svg>
+                  {SORT_PILL_LABELS[taskListPill.sortState]}
+                </button>
+              </div>
+            )}
+          </div>
           <div ref={editorTextColumnRef} className="w-full mx-auto pl-16 pr-8 py-6 min-h-full max-w-4xl xl:max-w-240 2xl:max-w-5xl cursor-text" onClick={handleEditorAreaClick}>
             <FrontmatterEditor
               frontmatter={note.frontmatter ?? null}
@@ -1152,6 +1172,79 @@ if (!contentReady) return null;
       )}
     </div>
   );
+}
+
+// Sort pill
+
+type TaskListPill = { top: number; left: number | null; right: number | null; sortState: TaskListSortState };
+
+const PILL_HEIGHT   = 24;
+const PILL_GAP      = 4;
+// Free space needed above the list to keep the pill above its left corner.
+const PILL_MIN_ROOM = PILL_HEIGHT + PILL_GAP + 2;
+
+// The label shows the list's current sort state; the tooltip says what a click does.
+const SORT_PILL_LABELS: Record<TaskListSortState, string> = {
+  original:       "Sort",
+  uncheckedFirst: "Unchecked first",
+  checkedFirst:   "Checked first",
+};
+const SORT_PILL_TITLES: Record<TaskListSortState, string> = {
+  original:       "Sort: unchecked first",
+  uncheckedFirst: "Sorted: unchecked first. Click for checked first",
+  checkedFirst:   "Sorted: checked first. Click to restore the original order",
+};
+
+function sameTaskListPill(a: TaskListPill | null, b: TaskListPill | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.top === b.top && a.left === b.left && a.right === b.right && a.sortState === b.sortState;
+}
+
+/**
+ * Finds the innermost task list around the caret and returns where its Sort pill
+ * goes, in pixels relative to `anchor`. The pill sits just above the list's left
+ * corner; when the block above leaves no room for it (a heading directly over the
+ * list, say) it moves to the list's right corner instead of covering that text.
+ */
+function computeTaskListPill(editor: TiptapEditor, anchor: HTMLElement | null): TaskListPill | null {
+  if (!anchor || editor.isDestroyed) return null;
+  const { $from } = editor.state.selection;
+
+  // A list inside a collapsed toggle is clipped, not removed: it keeps its own
+  // box and the caret stays in it. So the document decides, not the layout.
+  for (let d = $from.depth; d > 0; d--) {
+    const ancestor = $from.node(d);
+    if (ancestor.type.name === "toggle" && !ancestor.attrs.open) return null;
+  }
+
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const node = $from.node(depth);
+    if (node.type.name !== "taskList") continue;
+
+    let dom: HTMLElement | null = null;
+    try { dom = editor.view.nodeDOM($from.before(depth)) as HTMLElement | null; } catch { return null; }
+    if (!dom || !dom.isConnected) return null;
+
+    const list = dom.getBoundingClientRect();
+    if (list.width === 0 && list.height === 0) return null; // not laid out
+    const origin = anchor.getBoundingClientRect();
+
+    const prev = dom.previousElementSibling as HTMLElement | null;
+    const parent = dom.parentElement;
+    const ceiling = prev
+      ? prev.getBoundingClientRect().bottom
+      : parent && parent !== editor.view.dom ? parent.getBoundingClientRect().top : null;
+    const roomy = ceiling === null || list.top - ceiling >= PILL_MIN_ROOM;
+
+    return {
+      top:       Math.round(list.top - origin.top - PILL_HEIGHT - PILL_GAP),
+      left:      roomy ? Math.round(list.left - origin.left) : null,
+      right:     roomy ? null : Math.round(origin.right - list.right),
+      sortState: readTaskListSortState(node.attrs["data-sort-state"]),
+    };
+  }
+  return null;
 }
 
 function BubbleBtn({ onClick, active, title, children }: {

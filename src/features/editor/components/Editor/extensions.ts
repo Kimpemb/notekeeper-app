@@ -4,7 +4,6 @@ import { DecorationSet, Decoration } from "@tiptap/pm/view";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import { common, createLowlight } from "lowlight";
-import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import { Table } from "@tiptap/extension-table";
 import { TableRow } from "@tiptap/extension-table-row";
@@ -57,35 +56,8 @@ export const CodeBlock = CodeBlockLowlight.extend({
   HTMLAttributes: { class: "hljs" },
 });
 
-// ── Task list (checklist / to-do) ─────────────────────────────────────────────
-export const CheckList = TaskList.extend({
-  addAttributes() {
-    return {
-      ...(this.parent?.() ?? {}),
-      "data-sort-state": {
-        default: "original",
-        parseHTML: (element) => element.getAttribute("data-sort-state") || "original",
-        renderHTML: (attributes) => {
-          if (!attributes["data-sort-state"] || attributes["data-sort-state"] === "original") {
-            return {};
-          }
-          return { "data-sort-state": attributes["data-sort-state"] };
-        },
-      },
-      "data-original-order": {
-        default: null,
-        parseHTML: (element) => {
-          const val = element.getAttribute("data-original-order");
-          return val ? JSON.parse(val) : null;
-        },
-        renderHTML: (attributes) => {
-          if (!attributes["data-original-order"]) return {};
-          return { "data-original-order": JSON.stringify(attributes["data-original-order"]) };
-        },
-      },
-    };
-  },
-});
+// Task list (checklist / to-do) and its sort command live in ./taskListSort
+export { CheckList, TaskListSortExtension } from "./taskListSort";
 
 export const CheckItem = TaskItem.configure({
   nested: true,
@@ -688,111 +660,6 @@ export { ImageExtension } from "./ImageExtension";
 
 // ── Attachment (PDF + Audio) ──────────────────────────────────────────────────
 export { AttachmentExtension } from "./AttachmentExtension";
-
-// ── Task list sort ───────────────────────────────────────────────────────────
-export const TaskListSortExtension = Extension.create({
-  name: "taskListSort",
-
-  addCommands() {
-    return {
-      sortTaskList:
-        () =>
-        ({ state, dispatch }) => {
-          const { $from } = state.selection;
-
-          let taskListPos = -1;
-          let taskListNode: import("@tiptap/pm/model").Node | null = null;
-
-          for (let depth = $from.depth; depth > 0; depth--) {
-            const node = $from.node(depth);
-            if (node.type.name === "taskList") {
-              taskListPos = $from.before(depth);
-              taskListNode = node;
-              break;
-            }
-          }
-
-          if (taskListPos === -1 || !taskListNode) return false;
-
-          const items: { node: import("@tiptap/pm/model").Node; checked: boolean; originalIndex: number }[] = [];
-          taskListNode.forEach((child, _offset, index) => {
-            if (child.type.name === "taskItem") {
-              items.push({
-                node: child,
-                checked: child.attrs.checked ?? false,
-                originalIndex: index,
-              });
-            }
-          });
-
-          const currentState = taskListNode.attrs["data-sort-state"] || "original";
-          
-          let nextState: string;
-          if (currentState === "original") nextState = "uncheckedFirst";
-          else if (currentState === "uncheckedFirst") nextState = "checkedFirst";
-          else nextState = "original";
-
-          if (nextState === "original") {
-            const storedSnapshot = taskListNode.attrs["data-original-order"];
-            if (storedSnapshot && Array.isArray(storedSnapshot) && storedSnapshot.length === items.length) {
-              const restored = storedSnapshot.map((originalIdx: number) => items[originalIdx].node);
-              const newTaskList = state.schema.nodes.taskList.create(
-                { ...taskListNode.attrs, "data-sort-state": "original", "data-original-order": storedSnapshot },
-                restored
-              );
-              if (!dispatch) return true;
-              const tr = state.tr.replaceWith(taskListPos, taskListPos + taskListNode.nodeSize, newTaskList);
-              dispatch(tr);
-              return true;
-            }
-          }
-
-          const sorted = [...items].sort((a, b) => {
-            if (nextState === "uncheckedFirst") {
-              if (a.checked === b.checked) return a.originalIndex - b.originalIndex;
-              return a.checked ? 1 : -1;
-            } else if (nextState === "checkedFirst") {
-              if (a.checked === b.checked) return a.originalIndex - b.originalIndex;
-              return a.checked ? -1 : 1;
-            }
-            return a.originalIndex - b.originalIndex;
-          });
-
-          const alreadySorted = sorted.every((item, i) => item.originalIndex === items[i].originalIndex);
-          if (alreadySorted && nextState !== "original") return false;
-
-          let originalOrder: number[] | undefined = taskListNode.attrs["data-original-order"];
-          if (currentState === "original" && !originalOrder) {
-            originalOrder = items.map((_, i) => i);
-          }
-
-          const sortedNodes = sorted.map((item) => item.node);
-          const newTaskList = state.schema.nodes.taskList.create(
-            {
-              ...taskListNode.attrs,
-              "data-sort-state": nextState,
-              "data-original-order": originalOrder,
-            },
-            sortedNodes
-          );
-
-          if (!dispatch) return true;
-
-          const tr = state.tr.replaceWith(taskListPos, taskListPos + taskListNode.nodeSize, newTaskList);
-          dispatch(tr);
-          return true;
-        },
-    };
-  },
-});
-
-declare module "@tiptap/core" {
-  interface Commands<ReturnType> {
-    taskListSort: {
-      sortTaskList: () => ReturnType;
-    };
-  }
-}
 
 export { BlockIdExtension } from "./BlockIdExtension";
 export { BlockRefNode }     from "./BlockRefNode";
