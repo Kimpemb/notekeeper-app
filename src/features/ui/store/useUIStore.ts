@@ -388,18 +388,28 @@ interface UIStore {
   isNoteSelected: (id: string) => boolean;
 }
 
-function getInitialTheme(): Theme {
+// localStorage is written the moment a theme is chosen and is read before the first
+// paint, so it wins. The database copy is only a fallback for when it is empty.
+function savedTheme(): Theme | null {
   try {
     const saved = localStorage.getItem("idemora-theme");
     if (saved === "light" || saved === "dark") return saved;
   } catch { /**/ }
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return null;
 }
 
-function applyTheme(theme: Theme, persist = false) {
+function getInitialTheme(): Theme {
+  return savedTheme() ?? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+}
+
+function applyTheme(theme: Theme) {
   document.documentElement.classList.toggle("dark", theme === "dark");
+}
+
+/** A theme the user chose (or had saved): remember it in both places. */
+function saveTheme(theme: Theme) {
   try { localStorage.setItem("idemora-theme", theme); } catch { /**/ }
-  if (persist) setSetting("theme", theme).catch(console.error);
+  setSetting("theme", theme).catch((err) => console.error("[theme] could not save:", err));
 }
 
 export const useUIStore = create<UIStore>((set, get) => {
@@ -409,11 +419,16 @@ export const useUIStore = create<UIStore>((set, get) => {
   return {
     // ─── Theme ────────────────────────────────────────────────────────────────
     theme: initialTheme,
-    toggleTheme: () => { const next = get().theme === "dark" ? "light" : "dark"; applyTheme(next, true); set({ theme: next }); },
-    setTheme: (theme) => { applyTheme(theme, true); set({ theme }); },
+    toggleTheme: () => { const next = get().theme === "dark" ? "light" : "dark"; applyTheme(next); saveTheme(next); set({ theme: next }); },
+    setTheme: (theme) => { applyTheme(theme); saveTheme(theme); set({ theme }); },
     loadSettings: async () => {
-  const theme = await getSetting("theme");
-  if (theme === "light" || theme === "dark") { applyTheme(theme); set({ theme }); }
+  const stored = await getSetting("theme");
+  const local = savedTheme();
+  if (local) {
+    if (stored !== local) saveTheme(local); // bring an out-of-date database copy in line
+  } else if (stored === "light" || stored === "dark") {
+    applyTheme(stored); saveTheme(stored); set({ theme: stored });
+  }
   
   const savedRightPanel = await getSetting("rightPanelOpen");
   if (savedRightPanel !== null) {
