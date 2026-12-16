@@ -13,6 +13,7 @@ import { pushToHostedSync } from "@/features/sync/lib/pushToHostedSync";
 import { getDueRetries } from "@/features/sync/lib/pushQueue";
 import { seedSyncStateFromRemote } from "@/features/sync/lib/seedSyncState";
 import { findDirtyNoteIds } from "@/features/sync/lib/dirtyScan";
+import { timed } from "@/lib/bootProfiler";
 import { pullBehindNotes } from "@/features/sync/lib/pullFromHostedSync";
 import { pushTombstones } from "@/features/sync/lib/pushTombstones";
  
@@ -62,12 +63,12 @@ export async function drainPushQueue(): Promise<DrainSummary> {
       }
       return summary;
     }
-    await ensureMetaRevTrigger();
-    await ensureSeeded();
+    await timed("sync: ensureMetaRevTrigger", () => ensureMetaRevTrigger());
+    await timed("sync: ensureSeeded", () => ensureSeeded());
 
     // Phase 1: queued retries, then notes that are dirty but were never queued.
     const due = await getDueRetries(Date.now());
-    const dirty = await findDirtyNoteIds();
+    const dirty = await timed("sync: findDirtyNoteIds", () => findDirtyNoteIds());
     const work: Array<{ id: string; isRetry: boolean }> = [
       ...due.map((id) => ({ id, isRetry: true })),
       ...dirty.map((id) => ({ id, isRetry: false })),
@@ -80,7 +81,7 @@ export async function drainPushQueue(): Promise<DrainSummary> {
     let looksOffline = false;
     for (const { id, isRetry } of work) {
       if (!useSyncStore.getState().session) break; // signed out mid-drain
-      const result = await pushToHostedSync(id, { isRetry });
+      const result = await timed("sync: pushToHostedSync", () => pushToHostedSync(id, { isRetry }));
       summary.attempted++;
       if (result === "failed") {
         summary.failed++;
@@ -98,7 +99,7 @@ export async function drainPushQueue(): Promise<DrainSummary> {
     // Phase 1b: purge notes permanently deleted on this device (4d tombstones).
     if (!looksOffline && useSyncStore.getState().session) {
       try {
-        await pushTombstones();
+        await timed("sync: pushTombstones", () => pushTombstones());
       } catch (err) {
         console.warn("[sync] tombstone phase failed:", err);
       }
@@ -109,9 +110,9 @@ export async function drainPushQueue(): Promise<DrainSummary> {
     // Phase 2: pull-down, unless the pushes just failed repeatedly.
     if (!looksOffline && useSyncStore.getState().session) {
       try {
-        const pull = await pullBehindNotes();
+        const pull = await timed("sync: pullBehindNotes", () => pullBehindNotes());
         summary.pulled = pull.pulled;
-        await pullNewNotes(pull.remoteIds ?? []);
+        await timed("sync: pullNewNotes", () => pullNewNotes(pull.remoteIds ?? []));
       } catch (err) {
         console.warn("[sync] pull phase failed:", err);
       }
