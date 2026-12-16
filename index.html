@@ -16,12 +16,25 @@
     <style>
       html { background: #ffffff; color-scheme: light; }
       html.dark { background: #1e1e1e; color-scheme: dark; }
+      /* Start screen, shown before any JavaScript bundle has loaded. */
+      body { margin: 0; }
+      #splash { display: flex; height: 100vh; align-items: center; justify-content: center;
+        font: 16px ui-sans-serif, system-ui, sans-serif; color: #71717a; }
+      html.dark #splash { color: #b3b3b3; }
     </style>
-    <title>Tauri + React + Typescript</title>
+    <title>Idemora</title>
   </head>
 
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="splash">Idemora</div></div>
+    <!-- The window starts hidden (tauri.conf.json). Show it now that the themed start screen
+         exists, so the webview's blank white page is never on screen. -->
+    <script>
+      setTimeout(function () {
+        var tauri = window.__TAURI_INTERNALS__;
+        if (tauri) tauri.invoke("plugin:window|show", { label: "main" });
+      }, 0);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
