@@ -23,3 +23,8 @@ tauri-plugin-updater = "2"
 tauri-plugin-http = "2"
 tokio = { version = "1", features = ["full"] }
 reqwest = { version = "0.12", features = ["multipart", "json"] }
+
+# Dependencies (SQLite driver etc.) are built optimised even in `tauri dev`; debug builds of
+# them made startup timings in dev far slower than the real app. First rebuild takes longer.
+[profile.dev.package."*"]
+opt-level = 3

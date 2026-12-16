@@ -1,6 +1,6 @@
 // src/App.tsx
 import { useEffect, useCallback, useState, useRef } from "react";
-import { initDb } from "@/features/notes/db/queries";
+import { initDb, startMaintenance } from "@/features/notes/db/queries";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useUIStore } from "@/features/ui/store/useUIStore";
 import { SidebarPanelButtons } from "@/features/ui/components/SidebarPanelButtons";
@@ -73,6 +73,7 @@ import { useSyncStore } from "@/features/sync/store/useSyncStore";
 import { startPushQueueDrain } from "@/features/sync/lib/drainPushQueue";
 import { getDb } from "@/features/notes/db/client";
 import { timed, bootMark, installBootProf } from "@/lib/bootProfiler";
+import { whenUserIdle } from "@/lib/idleGate";
 import { pruneReconcileData } from "@/features/sync/lib/reconcileStore";
 
 
@@ -300,21 +301,35 @@ const tagsActive = activePaneId === 1 ? pane1TagsOpen : pane2TagsOpen;
       // Order matters: midnight transitions must apply before backfill/snapshot
       // read colour_state, and backfill must run before snapshot so today's
       // events aren't double-counted as "past".
-      await timed("calendar: applyMidnightTransitions", () => applyMidnightTransitions());
-      await timed("calendar: backfillPastEvents", () => backfillPastEvents());
-      await timed("calendar: ensureYesterdayLocked", () => ensureYesterdayLocked());
-      const todayEvents = await timed("calendar: snapshotTodayEvents", () => snapshotTodayEvents());
-      if (!cancelled) useScoreStore.getState().setTodayEvents(todayEvents);
+      // These jobs share the database with whatever the user does first, so they start
+      // after a short pause and step aside while the user is typing or clicking.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      try {
+        await whenUserIdle();
+        await timed("calendar: applyMidnightTransitions", () => applyMidnightTransitions());
+        await whenUserIdle();
+        await timed("calendar: backfillPastEvents", () => backfillPastEvents());
+        await whenUserIdle();
+        await timed("calendar: ensureYesterdayLocked", () => ensureYesterdayLocked());
+        await whenUserIdle();
+        const todayEvents = await timed("calendar: snapshotTodayEvents", () => snapshotTodayEvents());
+        if (!cancelled) useScoreStore.getState().setTodayEvents(todayEvents);
 
-      // Compute streak from historical daily_scores
-      await timed("calendar: refreshStreak", () => refreshStreak());
+        // Compute streak from historical daily_scores
+        await whenUserIdle();
+        await timed("calendar: refreshStreak", () => refreshStreak());
 
-      // ── Milestone sync (one-time at startup) ────────────────────────────
-      getAllMilestones()
-        .then(syncMilestonesToCalendar)
-        .catch(console.error);
+        // ── Milestone sync (one-time at startup) ────────────────────────────
+        getAllMilestones()
+          .then(syncMilestonesToCalendar)
+          .catch(console.error);
 
-      return timed("backup: runScheduledBackupIfDue", () => runScheduledBackupIfDue());
+        await whenUserIdle();
+        await timed("backup: runScheduledBackupIfDue", () => runScheduledBackupIfDue());
+      } finally {
+        // Database upkeep goes last, so it never overlaps the jobs above.
+        void startMaintenance();
+      }
     })
     .catch((err) => { if (!cancelled) setDbError(String(err)); });
 
@@ -761,7 +776,7 @@ if (ctrl && e.shiftKey && e.key.toLowerCase() === "c") {
   if (!dbReady || !notesLoaded) {
   return (
     <div className="flex h-screen w-screen items-center justify-center bg-idemora-bg-primary">
-      <p className="text-base text-idemora-text-muted animate-pulse">Loading…</p>
+      <p className="text-base text-idemora-text-muted">Idemora</p>
     </div>
   );
 }

@@ -2,6 +2,7 @@
 import { getDb } from "@/features/notes/db/client";
 import { ALL_MIGRATIONS } from "@/features/notes/db/schema";
 import { timed, bootMark } from "@/lib/bootProfiler";
+import { whenUserIdle } from "@/lib/idleGate";
 import { deleteImage } from "@/lib/tauri/fs";
 import type { Note, NoteVersion, Backlink, BookmarkItem, NoteBookmark, BookmarkGroup, NoteSourceType } from "@/types";
 import { blobToVector, vectorToBlob } from "@/features/ai/lib/provider"
@@ -442,59 +443,94 @@ async function resetFailedEmbeddingJobs(): Promise<void> {
   }
 }
 
+const MIGRATION_STAMP_KEY = "schema_migrations_stamp";
+
+function migrationStamp(): string {
+  let hash = 5381;
+  for (const sql of ALL_MIGRATIONS) {
+    for (let i = 0; i < sql.length; i++) hash = ((hash * 33) ^ sql.charCodeAt(i)) >>> 0;
+  }
+  return `${ALL_MIGRATIONS.length}:${hash}`;
+}
+
+let _maintenanceStarted = false;
+
+/** Background upkeep. Safe to call more than once; only the first call does anything. */
+export async function startMaintenance(): Promise<void> {
+  if (_maintenanceStarted) return;
+  _maintenanceStarted = true;
+  bootMark("maintenance started");
+  try {
+    const jobs: [string, () => Promise<unknown>][] = [
+      ["purgeTrashedNotes", purgeTrashedNotes],
+      ["clearStaleExhaustionEntries", clearStaleExhaustionEntries],
+      ["migrateNoteBlocksV3", migrateNoteBlocksV3],
+      ["fixBlocksFtsUpdateTrigger", fixBlocksFtsUpdateTrigger],
+      ["backfillNoteBlocks", backfillNoteBlocks],
+      ["backfillUnblockedNotes", backfillUnblockedNotes],
+      ["backfillPdfBlocks", backfillPdfBlocks],
+      ["backfillMissingBlockIds", backfillMissingBlockIds],
+      ["backfillBacklinks", backfillBacklinks],
+      ["backfillBreadcrumbs", backfillBreadcrumbs],
+      ["backfillExcludedTitleChunks", backfillExcludedTitleChunks],
+      ["backfillMissingTitleChunks", backfillMissingTitleChunks],
+      ["resetFailedEmbeddingJobs", resetFailedEmbeddingJobs],
+      ["rebuildFtsIndexIfNeeded", rebuildFtsIndexIfNeeded],
+      ["archiveOldExhaustionLogs", archiveOldExhaustionLogs],
+      ["addMemoryBlockColumns", addMemoryBlockColumns],
+      ["ageWarmToCold", async () => {
+        const { ageWarmToCold } = await import('@/features/ai/lib/memory/blockFormation');
+        return ageWarmToCold();
+      }],
+    ];
+    for (const [name, job] of jobs) {
+      await whenUserIdle(); // never start a job while the user is typing or clicking
+      await timed(`maintenance: ${name}`, job);
+    }
+    bootMark("maintenance complete");
+    console.log("[initDb] Background maintenance complete");
+  } catch (err) {
+    console.warn("[initDb] Background maintenance stopped early:", err);
+  } finally {
+    // Always release waiters (the indexer): a failing job must not block them forever.
+    _maintenanceDone = true;
+    _dbReadyResolve?.();
+  }
+}
+
 export async function initDb(): Promise<void> {
   if (_dbInitialized) return;
   _dbInitialized = true;
 
   const db = await getDb();
 
-  await timed(`initDb: migrations (${ALL_MIGRATIONS.length} statements)`, async () => {
-    for (const sql of ALL_MIGRATIONS) {
-      try {
-        await db.execute(sql);
-      } catch (err) {
-        const msg = String(err);
-        if (msg.includes("duplicate column name") || msg.includes("already exists")) continue;
-        throw err;
+  // The migrations are safe to repeat but cost one round trip each. Once a full run has
+  // succeeded, remember which version of them it was and skip them until they change.
+  const stamp = migrationStamp();
+  let migrated = false;
+  try { migrated = (await getSetting(MIGRATION_STAMP_KEY)) === stamp; } catch { /* no settings table yet */ }
+
+  if (!migrated) {
+    await timed(`initDb: migrations (${ALL_MIGRATIONS.length} statements)`, async () => {
+      for (const sql of ALL_MIGRATIONS) {
+        try {
+          await db.execute(sql);
+        } catch (err) {
+          const msg = String(err);
+          if (msg.includes("duplicate column name") || msg.includes("already exists")) continue;
+          throw err;
+        }
       }
-    }
-  });
+    });
+    await setSetting(MIGRATION_STAMP_KEY, stamp);
+  }
 
   // These must run before app starts
   await timed("initDb: fixNullTitles", () => fixNullTitles());
 
-  // Defer everything else — run after first render
-  setTimeout(async () => {
-    bootMark("maintenance timer fired");
-    try {
-      await timed("maintenance: purgeTrashedNotes", () => purgeTrashedNotes());
-      await timed("maintenance: clearStaleExhaustionEntries", () => clearStaleExhaustionEntries());
-      await timed("maintenance: migrateNoteBlocksV3", () => migrateNoteBlocksV3());
-      await timed("maintenance: fixBlocksFtsUpdateTrigger", () => fixBlocksFtsUpdateTrigger());
-      await timed("maintenance: backfillNoteBlocks", () => backfillNoteBlocks());
-      await timed("maintenance: backfillUnblockedNotes", () => backfillUnblockedNotes());
-      await timed("maintenance: backfillPdfBlocks", () => backfillPdfBlocks());
-      await timed("maintenance: backfillMissingBlockIds", () => backfillMissingBlockIds());
-      await timed("maintenance: backfillBacklinks", () => backfillBacklinks());
-      await timed("maintenance: backfillBreadcrumbs", () => backfillBreadcrumbs());
-      await timed("maintenance: backfillExcludedTitleChunks", () => backfillExcludedTitleChunks());
-      await timed("maintenance: backfillMissingTitleChunks", () => backfillMissingTitleChunks());
-      await timed("maintenance: resetFailedEmbeddingJobs", () => resetFailedEmbeddingJobs());
-      await timed("maintenance: rebuildFtsIndexIfNeeded", () => rebuildFtsIndexIfNeeded());
-      await timed("maintenance: archiveOldExhaustionLogs", () => archiveOldExhaustionLogs());
-      await timed("maintenance: addMemoryBlockColumns", () => addMemoryBlockColumns());
-      const { ageWarmToCold } = await import('@/features/ai/lib/memory/blockFormation')
-      await timed("maintenance: ageWarmToCold", () => ageWarmToCold());
-      bootMark("maintenance complete");
-      console.log("[initDb] Background maintenance complete");
-    } catch (err) {
-      console.warn("[initDb] Background maintenance stopped early:", err);
-    } finally {
-      // Always release waiters (the indexer): a failing job must not block them forever.
-      _maintenanceDone = true;
-      _dbReadyResolve?.();
-    }
-  }, 5000);
+  // Maintenance is started by the app once its own startup jobs are done (so the two never
+  // compete). This timer is only a fallback in case that never happens.
+  setTimeout(() => { void startMaintenance(); }, 45_000);
 
   if (typeof window !== "undefined") {
     (window as unknown as Record<string, unknown>).__idemoraDebug = {
@@ -827,12 +863,8 @@ export async function emptyTrash(): Promise<void> {
 export async function purgeTrashedNotes(): Promise<void> {
   const db = await getDb();
   const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
-  const expired = await db.select<Note[]>(
-    `SELECT id, title, content, plaintext, tags, frontmatter, parent_id, sync_id,
-            created_at, updated_at, deleted_at, sort_order,
-            COALESCE(rag_excluded, 0) AS rag_excluded,
-            source_type, source_file, source_meta
-     FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < $1`,
+  const expired = await db.select<{ content: string | null }[]>(
+    `SELECT content FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < $1`,
     [thirtyDaysAgo]
   );
   await Promise.allSettled(
