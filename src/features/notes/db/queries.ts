@@ -1003,7 +1003,12 @@ async function loadCopyIdSet(): Promise<Set<string>> {
 
 export async function getAllTags(): Promise<string[]> {
   const copyIds = await loadCopyIdSet();
-  const notes = (await getAllNotes()).filter((n) => !copyIds.has(n.id));
+  const db = await getDb();
+  // Tags column only. This runs once per mounted TagBar, so it must not load every note's content.
+  const rows = await db.select<Array<{ id: string; tags: string | null }>>(
+    `SELECT id, tags FROM notes WHERE deleted_at IS NULL AND tags IS NOT NULL`
+  );
+  const notes = rows.filter((n) => !copyIds.has(n.id));
   const tagSet = new Set<string>();
   for (const note of notes) {
     if (!note.tags) continue;
