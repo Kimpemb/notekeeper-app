@@ -66,7 +66,22 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: 'Idemora v__VERSION__'
           releaseBody: |
-            ## What's new in v2.4.0
+            ## What's new in v2.5.0
+
+            **New**
+            - Notes remember where you left off. Reopen a note, even after restarting the app, and it opens already scrolled to your last position. PDFs reopen on the page you were reading
+            - Sub-page tree: the Outline panel now has a Headings | Sub-pages switch. The Sub-pages view shows the open note and everything under it as a tree. Click a page to open it, or Ctrl-click for a new tab. Press Ctrl+Shift+O to open it
+            - Copy as Markdown: copy a note, or its sub-page tree drawn as a file tree, from the note's "More actions" menu or the command palette
+
+            **Improved**
+            - Faster startup on large vaults: tag bars no longer read every note's full content while the app loads, so background maintenance finishes sooner and no longer holds up opening notes right after launch
+            - Repeat database upgrades are skipped on launch, and background jobs now wait until the app is idle
+
+            **Known issues**
+            - Scroll positions and PDF pages are remembered on this device only and do not sync
+            - PDFs reopen on the right page but not at your scroll position within it
+
+            **In v2.4.0**
 
             **New**
             - Follow the source (beta): a cloned note now tells you when its author publishes changes. Clones made in v2.3.0 are picked up too, where they can be tracked
