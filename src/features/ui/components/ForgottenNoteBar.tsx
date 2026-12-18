@@ -4,8 +4,7 @@
 // Off by default. While the setting is off the outer component renders null, so no
 // timer, query or listener exists at all.
 import { useEffect, useRef, useState } from "react";
-import { useNoteStore } from "@/features/notes/store/useNoteStore";
-import { useUIStore } from "@/features/ui/store/useUIStore";
+import { openNextToInCurrentPane } from "@/features/ui/lib/openInActivePane";
 import { useAppSettings } from "@/features/ui/store/useAppSettings";
 import {
   getForgottenNoteCandidates,
@@ -40,8 +39,6 @@ function ForgottenNoteBarActive() {
   const [visible, setVisible]       = useState(false);
   const [exiting, setExiting]       = useState(false);
 
-  const setActiveNote = useNoteStore((s) => s.setActiveNote);
-  const openTab       = useUIStore((s) => s.openTab);
   const showTimerRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -87,8 +84,7 @@ function ForgottenNoteBarActive() {
 
   function handleOpen() {
     if (!suggestion) return;
-    setActiveNote(suggestion.noteId);
-    openTab(suggestion.noteId);
+    openNextToInCurrentPane(suggestion.noteId);
     animateOut(() => {});
   }
 

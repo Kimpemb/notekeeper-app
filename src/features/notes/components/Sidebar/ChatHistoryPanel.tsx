@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { getRecentChatSessions, type RecentChatSession } from "@/features/notes/db/queries";
 import { useUIStore } from "@/features/ui/store/useUIStore";
+import { currentPane, navigateInCurrentPane } from "@/features/ui/lib/openInActivePane";
 import { groupByDay, formatActivity } from "./groupByDay";
 
 // ─── Breadcrumb truncation ──────────────────────────────────────────────────
@@ -26,7 +27,6 @@ function ClockIcon() {
 export function ChatHistoryPanel() {
   const [sessions, setSessions] = useState<RecentChatSession[]>([]);
   const [loading, setLoading]   = useState(true);
-  const replaceTab   = useUIStore((s) => s.replaceTab);
   const openChat     = useUIStore((s) => s.openChat);
   const isActivePanel = useUIStore((s) => s.activeSidebarPanel === "chatHistory");
 
@@ -55,8 +55,9 @@ export function ChatHistoryPanel() {
   }, [isActivePanel]);
 
   function openSession(noteId: string) {
-    replaceTab(noteId);
-    openChat(1);
+    const pane = currentPane();
+    navigateInCurrentPane(noteId, pane);
+    openChat(pane);
   }
 
   // ── empty / loading state ─────────────────────────────────────────────────

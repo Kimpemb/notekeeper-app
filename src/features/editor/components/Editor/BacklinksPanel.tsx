@@ -10,6 +10,7 @@ import {
 } from "@/features/notes/db/queries";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useUIStore } from "@/features/ui/store/useUIStore";
+import { navigateInCurrentPane } from "@/features/ui/lib/openInActivePane";
 
 
 interface Props { noteId: string; paneId: 1 | 2; }
@@ -54,9 +55,7 @@ export function BacklinksPanel({ noteId, paneId }: Props) {
 
   const notes         = useNoteStore((s) => s.notes);
   const refreshNote   = useNoteStore((s) => s.refreshNote);
-  const setActiveNote = useNoteStore((s) => s.setActiveNote);
   const closeBacklinks = useUIStore((s) => s.closeBacklinks);
-  const replaceTab = useUIStore((s) => s.replaceTab);
 
   const activeNote = notes.find((n) => n.id === noteId);
   const title = activeNote?.title ?? "";
@@ -167,7 +166,7 @@ export function BacklinksPanel({ noteId, paneId }: Props) {
                 <SectionLabel label="Linked" count={backlinks.length} />
                 <div className="px-3 pb-2 space-y-1.5">
                   {backlinks.map((note) => (
-                    <BacklinkCard key={note.id} note={note} onNavigate={() => { setActiveNote(note.id); replaceTab(note.id); }} />
+                    <BacklinkCard key={note.id} note={note} onNavigate={() => navigateInCurrentPane(note.id, paneId)} />
                   ))}
                 </div>
               </div>
@@ -185,7 +184,7 @@ export function BacklinksPanel({ noteId, paneId }: Props) {
                       mention={mention}
                       targetTitle={activeNote?.title ?? ""}
                       linking={linking === mention.note.id}
-                      onNavigate={() => { setActiveNote(mention.note.id); replaceTab(mention.note.id); }}
+                      onNavigate={() => navigateInCurrentPane(mention.note.id, paneId)}
                       onLinkIt={() => handleLinkIt(mention)}
                     />
                   ))}

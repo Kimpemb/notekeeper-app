@@ -5,6 +5,7 @@ import { NodeViewWrapper } from "@tiptap/react";
 import type { NodeViewProps } from "@tiptap/react";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useUIStore } from "@/features/ui/store/useUIStore";
+import { navigateInCurrentPane } from "@/features/ui/lib/openInActivePane";
 import { NoteLinkPreview } from "./NoteLinkPreview";
 
 interface ContextMenuPos { x: number; y: number; flip: boolean; }
@@ -12,9 +13,7 @@ interface ContextMenuPos { x: number; y: number; flip: boolean; }
 export function NoteLinkView({ node, editor, getPos }: NodeViewProps) {
   const { id, label } = node.attrs as { id: string; label: string };
   const notes         = useNoteStore((s) => s.notes);
-  const setActiveNote = useNoteStore((s) => s.setActiveNote);
   const setPendingScrollHeading = useUIStore((s) => s.setPendingScrollHeading);
-  const replaceTab = useUIStore((s) => s.replaceTab);
 
 
   const note      = notes.find((n) => n.id === id);
@@ -81,9 +80,8 @@ export function NoteLinkView({ node, editor, getPos }: NodeViewProps) {
     const pane = ui.splitOpen && ui.activePaneId === 2 ? 2 : 1;
     ui.openTabNextTo(id, { pane, sourceNoteId: ui.paneActiveNoteId(pane) });
   } else {
-    // Normal click → navigate in current tab
-    setActiveNote(id);
-    replaceTab(id);
+    // Normal click → navigate in the current tab of the pane that was clicked
+    navigateInCurrentPane(id);
   }
 }
 
@@ -114,8 +112,7 @@ export function NoteLinkView({ node, editor, getPos }: NodeViewProps) {
     setContextMenu(null);
     if (exists) {
       setPendingScrollHeading(null);
-      setActiveNote(id);
-      replaceTab(id);
+      navigateInCurrentPane(id);
     }
   }
 

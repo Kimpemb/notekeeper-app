@@ -16,7 +16,7 @@ import {
   type CalendarEventInput,
   type ColourState,
 } from "@/features/calendar/db/calendarQueries";
-import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { navigateInCurrentPane } from "@/features/ui/lib/openInActivePane";
 import type { CalendarView } from "@/features/calendar/store/useCalendarStore";
 import { useUIStore } from "@/features/ui/store/useUIStore";
 import { useGoals } from "@/features/goals/hooks/useGoals";
@@ -86,7 +86,6 @@ export function CalendarPanel({ onInnerModalChange }: CalendarPanelProps) {
   }, [selectedEvent, showCreateForm, onInnerModalChange]);
 
   // TODO: replace selectNote with your actual note navigation function once confirmed
-  const setActiveNote = useNoteStore((s) => s.setActiveNote);
 
   // ── Create / Edit ──────────────────────────────────────────────────────────
 
@@ -131,8 +130,7 @@ export function CalendarPanel({ onInnerModalChange }: CalendarPanelProps) {
   }
 
   function handleOpenNote(noteId: string) {
-    useUIStore.getState().replaceTab(noteId);
-    setActiveNote(noteId, true);
+    navigateInCurrentPane(noteId);
     useUIStore.getState().closeCalendar();
     setSelectedEvent(null);
   }

@@ -24,7 +24,7 @@ import { useState, useMemo, useRef, useEffect } from "react";
 import { NodeViewWrapper } from "@tiptap/react";
 import type { NodeViewProps } from "@tiptap/react";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
-import { useUIStore } from "@/features/ui/store/useUIStore";
+import { openNextToInCurrentPane } from "@/features/ui/lib/openInActivePane";
 import type { Note } from "@/types";
 
 // ── Query parser ──────────────────────────────────────────────────────────────
@@ -146,8 +146,6 @@ export function DataviewNodeView({ node, updateAttributes }: NodeViewProps) {
   const textareaRef           = useRef<HTMLTextAreaElement>(null);
 
   const notes     = useNoteStore((s) => s.notes);
-  const setActive = useNoteStore((s) => s.setActiveNote);
-  const openTab   = useUIStore((s) => s.openTab);
 
   useEffect(() => {
     if (editing) setTimeout(() => textareaRef.current?.focus(), 50);
@@ -185,8 +183,7 @@ export function DataviewNodeView({ node, updateAttributes }: NodeViewProps) {
   }
 
   function navigateTo(noteId: string) {
-    setActive(noteId);
-    openTab(noteId);
+    openNextToInCurrentPane(noteId);
   }
 
   return (

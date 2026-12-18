@@ -1,8 +1,8 @@
 // src/features/editor/components/Editor/NoteLinkPreview.tsx
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useUIStore } from "@/features/ui/store/useUIStore";
+import { navigateInCurrentPane } from "@/features/ui/lib/openInActivePane";
 
 interface Heading {
   level: number;
@@ -63,9 +63,7 @@ export function NoteLinkPreview({
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
 
-  const setActiveNote          = useNoteStore((s) => s.setActiveNote);
   const setPendingScrollHeading = useUIStore((s) => s.setPendingScrollHeading);
-  const replaceTab = useUIStore((s) => s.replaceTab);
 
 
   const headings = content ? extractHeadings(content) : [];
@@ -99,15 +97,13 @@ export function NoteLinkPreview({
   if (!pos) return null;
 
   function handleTitleClick() {
-  setActiveNote(noteId);
-  replaceTab(noteId);   // ← add this
+  navigateInCurrentPane(noteId);
   onClose();
 }
 
   function handleHeadingClick(headingText: string) {
   setPendingScrollHeading(headingText);
-  setActiveNote(noteId);
-  replaceTab(noteId);   // ← add this
+  navigateInCurrentPane(noteId);
   onClose();
 }
 

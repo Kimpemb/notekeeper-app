@@ -7,6 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getNoteById } from "@/features/notes/db/queries";
 import { useUIStore } from "@/features/ui/store/useUIStore";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { openNextToInCurrentPane } from "@/features/ui/lib/openInActivePane";
 
 interface TipTapNode {
   type: string;
@@ -85,8 +86,6 @@ export function BlockRefNodeView({ node, deleteNode }: NodeViewProps) {
   const [loading, setLoading]     = useState(true);
   const wrapRef                   = useRef<HTMLDivElement>(null);
 
-  const openTab        = useUIStore((s) => s.openTab);
-  const openTabInPane2 = useUIStore((s) => s.openTabInPane2);
 
   const fetchContent = useCallback(async () => {
     setLoading(true);
@@ -156,7 +155,7 @@ export function BlockRefNodeView({ node, deleteNode }: NodeViewProps) {
     const inStore = useNoteStore.getState().notes.some((n) => n.id === sourceNoteId);
     if (!inStore) { setMissing(true); return; }
     useUIStore.getState().setPendingScrollQuery(`blockId:${blockId}`);
-    if (isCtrl) { openTabInPane2(sourceNoteId); } else { openTab(sourceNoteId); }
+    if (isCtrl) { useUIStore.getState().openInSplit(sourceNoteId); } else { openNextToInCurrentPane(sourceNoteId); }
   }
 
   return (

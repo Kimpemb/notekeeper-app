@@ -2,6 +2,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useUIStore } from "@/features/ui/store/useUIStore";
+import { navigateInCurrentPane } from "@/features/ui/lib/openInActivePane";
 import { NoteTreeItem } from "./NoteTreeItem";
 import { ConfirmModal } from "@/features/ui/components/ConfirmModal";
 import type { Note } from "@/types";
@@ -34,13 +35,11 @@ export function NoteTree({ sortOrder }: NoteTreeProps) {
   const pinnedIds    = useNoteStore((s) => s.pinnedIds);
   const reorderNote  = useNoteStore((s) => s.reorderNote);
   const deleteNotes  = useNoteStore((s) => s.deleteNotes);
-  const setActive    = useNoteStore((s) => s.setActiveNote);
   const activeTag    = useUIStore((s) => s.activeTag);
   const setActiveTag = useUIStore((s) => s.setActiveTag);
  
   const clearSelection     = useUIStore((s) => s.clearSelection);
   const toggleNoteSelection = useUIStore((s) => s.toggleNoteSelection);
-  const replaceTab         = useUIStore((s) => s.replaceTab);
 
   const [drag, setDrag]                 = useState<DragState | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
@@ -170,8 +169,7 @@ export function NoteTree({ sortOrder }: NoteTreeProps) {
 
     if (e.key === "Enter") {
       e.preventDefault();
-      setActive(focused);
-      replaceTab(focused);
+      navigateInCurrentPane(focused);
       lastSelectedIdRef.current = focused;
     }
 
@@ -180,7 +178,7 @@ export function NoteTree({ sortOrder }: NoteTreeProps) {
       toggleNoteSelection(focused);
       lastSelectedIdRef.current = focused;
     }
-  }, [setActive, replaceTab, toggleNoteSelection]);
+  }, [toggleNoteSelection]);
 
   useEffect(() => {
     document.addEventListener("keydown", handleKeyDown, true);

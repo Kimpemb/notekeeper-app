@@ -3,6 +3,7 @@
 import { useCallback } from "react";
 import { useUIStore } from "@/features/ui/store/useUIStore";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { navigateInCurrentPane } from "@/features/ui/lib/openInActivePane";
 import { useCalendarStore } from "@/features/calendar/store/useCalendarStore";
 
 // Badge colour priority:
@@ -88,7 +89,7 @@ export function SidebarRail() {
 
   const createNewCanvas = useCallback(async () => {
     const note = await useNoteStore.getState().createCanvasNote("Untitled");
-    useUIStore.getState().replaceTab(note.id);
+    navigateInCurrentPane(note.id);
   }, []);
 
   return (
