@@ -72,10 +72,24 @@ jobs:
             - Notes remember where you left off. Reopen a note, even after restarting the app, and it opens already scrolled to your last position. PDFs reopen on the page you were reading
             - Sub-page tree: the Outline panel now has a Headings | Sub-pages switch. The Sub-pages view shows the open note and everything under it as a tree. Click a page to open it, or Ctrl-click for a new tab. Press Ctrl+Shift+O to open it
             - Copy as Markdown: copy a note, or its sub-page tree drawn as a file tree, from the note's "More actions" menu or the command palette
+            - In split view, notes and PDFs now open in the pane you clicked: note links, link previews, backlinks, dataview results, block references, the sidebar rail, chat history, calendar items and the forgotten-notes bar
 
             **Improved**
             - Faster startup on large vaults: tag bars no longer read every note's full content while the app loads, so background maintenance finishes sooner and no longer holds up opening notes right after launch
             - Repeat database upgrades are skipped on launch, and background jobs now wait until the app is idle
+            - Idemora shows its own splash screen at launch instead of a white flash
+            - Table controls have been reworked
+            - Tooltips and menus now follow your light or dark theme, with fixes to dialogs and drag handles
+            - The task list Sort button scrolls with the list, shows its current sort order and hides inside collapsed toggles
+            - Switching sidebar panels is lighter and faster
+            - Selecting many notes and moving several at once is faster
+
+            **Fixed**
+            - A note could look blank while it was still loading, and typing into it could overwrite the real content. The editor now appears only once the note has loaded
+            - Your chosen theme is kept after you restart the app
+            - Creating notes in quick succession with Ctrl+N works reliably
+            - Task list sorting cycles correctly and no longer loses the cursor
+            - The toolbar that appears when you highlight text stays anchored to the selection
 
             **Known issues**
             - Scroll positions and PDF pages are remembered on this device only and do not sync
