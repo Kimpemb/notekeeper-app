@@ -1,15 +1,12 @@
 import { NodeViewWrapper } from "@tiptap/react";
 import type { NodeViewProps } from "@tiptap/react";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
-import { useUIStore } from "@/features/ui/store/useUIStore";
+import { navigateInCurrentPane, openNextToInCurrentPane } from "@/features/ui/lib/openInActivePane";
 
 export function PDFLinkNodeView({ node }: NodeViewProps) {
   const { noteId, title } = node.attrs as { noteId: string; title: string };
 
   const notes      = useNoteStore((s) => s.notes);
-  const openTab    = useUIStore((s) => s.openTab);
-  const replaceTab = useUIStore((s) => s.replaceTab);
-  const setActive  = useNoteStore((s) => s.setActiveNote);
 
   const liveTitle = notes.find((n) => n.id === noteId)?.title ?? title;
 
@@ -19,10 +16,9 @@ export function PDFLinkNodeView({ node }: NodeViewProps) {
     const isMac  = navigator.platform.toUpperCase().includes("MAC");
     const isCtrl = isMac ? e.metaKey : e.ctrlKey;
     if (isCtrl) {
-      openTab(noteId);
+      openNextToInCurrentPane(noteId);
     } else {
-      setActive(noteId);
-      replaceTab(noteId);
+      navigateInCurrentPane(noteId);
     }
   }
 
