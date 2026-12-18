@@ -143,8 +143,13 @@ const _pendingResolvers = new Map<string, ResolveDecision>();
 
 interface ConfirmationGateState {
   pendingWrites: Map<string, PendingWrite>;
+  // Batches whose review modal the user closed with "decide later". Kept here, not in
+  // ChatPanel state: the chat embedded in the Thought Graph unmounts whenever you leave
+  // thought mode, and component state would forget the dismissal and reopen the modal.
+  dismissedBatchIds: Set<string>;
 
   addPendingWrite:   (write: PendingWrite) => void;
+  dismissBatch:      (batchId: string) => void;
   confirmWrite:      (id: string) => Promise<void>;
   confirmBatch:      (batchId: string) => Promise<void>;
   cancelWrite:       (id: string) => void;
@@ -159,6 +164,17 @@ interface ConfirmationGateState {
 
 export const useConfirmationGate = create<ConfirmationGateState>((set, get) => ({
   pendingWrites: new Map(),
+  dismissedBatchIds: new Set(),
+
+  // ── dismissBatch ────────────────────────────────────────────────────────────
+  dismissBatch(batchId) {
+    set((s) => {
+      if (s.dismissedBatchIds.has(batchId)) return s;
+      const next = new Set(s.dismissedBatchIds);
+      next.add(batchId);
+      return { dismissedBatchIds: next };
+    });
+  },
 
   // ── addPendingWrite ─────────────────────────────────────────────────────────
   addPendingWrite(write) {
@@ -344,7 +360,7 @@ export const useConfirmationGate = create<ConfirmationGateState>((set, get) => (
       resolve("cancelled");
     }
     _pendingResolvers.clear();
-    set({ pendingWrites: new Map() });
+    set({ pendingWrites: new Map(), dismissedBatchIds: new Set() });
   },
 }));
 

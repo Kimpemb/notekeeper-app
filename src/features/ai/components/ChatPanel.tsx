@@ -397,7 +397,8 @@ export function ChatPanel({ noteId, paneId, embedded = false, onCloseEmbedded }:
   // and reopened it on the next render, so a pending batch could never be
   // dismissed or left for later. A dismissed batch stays pending and stays
   // reachable through its BatchSummaryChip; it just never auto-opens again.
-  const [dismissedBatchIds, setDismissedBatchIds] = useState<Set<string>>(new Set());
+  // Lives in the gate store so it survives this panel unmounting (see confirmationGate.ts).
+  const dismissedBatchIds = useConfirmationGate((s) => s.dismissedBatchIds);
 
   useEffect(() => {
     if (openBatchId) return; // don't steal focus from something the user is actively reviewing
@@ -1713,7 +1714,7 @@ onRetry={msg.role === "user" ? () => handleRetry(msg.id, msg.content) : undefine
                                   // Collapse to a chip — do NOT delete from pendingWrites.
                                   // The batch (and its previews) stays reachable for the
                                   // rest of the session via the chip's "View" click.
-                                  setDismissedBatchIds((prev) => new Set(prev).add(batchId))
+                                  useConfirmationGate.getState().dismissBatch(batchId)
                                   setOpenBatchId(null)
                                 }}
                               />
