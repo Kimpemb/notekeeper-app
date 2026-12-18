@@ -112,7 +112,8 @@ export async function drainPushQueue(): Promise<DrainSummary> {
       try {
         const pull = await timed("sync: pullBehindNotes", () => pullBehindNotes());
         summary.pulled = pull.pulled;
-        await timed("sync: pullNewNotes", () => pullNewNotes(pull.remoteIds ?? []));
+        const newRes = await timed("sync: pullNewNotes", () => pullNewNotes(pull.remoteIds ?? []));
+        console.log("[sync] pullNewNotes result", newRes, "remoteIds:", pull.remoteIds?.length ?? 0);
       } catch (err) {
         console.warn("[sync] pull phase failed:", err);
       }

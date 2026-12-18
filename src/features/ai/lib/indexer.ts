@@ -27,6 +27,7 @@ import type { ProviderName }              from "@/features/ai/store/useAIStore"
 import { waitForDb }                      from "@/features/notes/db/queries"
 import { notCopySql }                    from "@/features/sharing/lib/copyHidden"
 import { addToEmbeddingCache, warmEmbeddingCache } from "@/features/ai/lib/search/semantic"
+import { timed } from "@/lib/bootProfiler"
 
 import {
   claimPendingJobs,
@@ -340,7 +341,7 @@ export async function startIndexer(): Promise<void> {
 
   // Delay cache warm by 20 seconds — avoids blocking startup rendering
   setTimeout(() => {
-    warmEmbeddingCache().catch(() => {})
+    timed("ai: warmEmbeddingCache", () => warmEmbeddingCache()).catch(() => {})
   }, 20_000)
 }
 
