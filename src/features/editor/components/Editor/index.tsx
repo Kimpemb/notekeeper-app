@@ -13,7 +13,7 @@
 // stale in-memory content. suppressSave is set for the reload window so the
 // debounce doesn't fire during the transition.
 
-import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
@@ -124,6 +124,9 @@ async function uploadImageFromDisk(): Promise<{ path: string; name: string } | n
   return { path: savedPath, name: fileName };
 }
 
+import { getSavedScrollFast, saveScroll, flushScroll } from "@/features/notes/lib/positionMemory";
+import { bootMark } from "@/lib/bootProfiler";
+
 interface EditorProps {
   noteId: string;
   paneId: 1 | 2;
@@ -136,8 +139,30 @@ interface EditorProps {
 // screen is never safe: it can be clicked and typed into, and then saved over the note.
 export function Editor(props: EditorProps) {
   const ready = useHydratedNote(props.noteId);
-  if (!ready) return null;
-  return <LoadedEditor {...props} />;
+  const startTop = useStartScroll(props.noteId, props.initialScrollTop ?? 0);
+  if (!ready || startTop === null) return null;
+  return <LoadedEditor {...props} initialScrollTop={startTop} />;
+}
+
+// Where the note should open. null only while the saved position is being read (at most
+// ~150 ms, and in parallel with the content load), so the editor never paints at the top first.
+function useStartScroll(noteId: string, memoryTop: number): number | null {
+  const [top, setTop] = useState<number | null>(() => {
+    const ui = useUIStore.getState();
+    // Arriving from a search result or heading link: that scroll wins.
+    if (ui.pendingScrollHeading || ui.pendingScrollQuery) return 0;
+    return memoryTop > 0 ? memoryTop : null;
+  });
+  useEffect(() => {
+    if (top !== null) return;
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => getSavedScrollFast(noteId))
+      .catch(() => 0)
+      .then((v) => { if (!cancelled) setTop(v); });
+    return () => { cancelled = true; };
+  }, [noteId, top]);
+  return top;
 }
 
 function LoadedEditor({ noteId, paneId, initialScrollTop = 0, onScrollChange }: EditorProps) {
@@ -459,9 +484,61 @@ useEffect(() => {
     el.setAttribute("spellcheck", String(spellCheck));
   }, [editor, spellCheck]);
 
-  useEffect(() => {
-    if (!scrollRef.current || initialScrollTop === 0) return;
-    scrollRef.current.scrollTop = initialScrollTop;
+  // While true, scroll events are not saved: a half-grown note clamps the scroll and would
+  // overwrite the real saved position.
+  const restoringRef = useRef(initialScrollTop > 0);
+
+  // Open at the remembered position. Runs before the first paint, so there is no jump.
+  // If the content is not tall enough yet (images, embeds), the editor stays invisible until
+  // the target is reachable, at most 300 ms, and keeps correcting for 3 s unless you scroll.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const target = initialScrollTop;
+    if (!el || target <= 0) return;
+
+    let t0 = 0;
+    let userMoved = false;
+    let revealed = false;
+    let started = false;
+    let revealTimer: ReturnType<typeof setTimeout> | null = null;
+    let stopTimer: ReturnType<typeof setTimeout> | null = null;
+    const markMoved = () => { userMoved = true; restoringRef.current = false; };
+    const events = ["wheel", "touchstart", "mousedown", "keydown"] as const;
+    events.forEach((ev) => el.addEventListener(ev, markMoved, { passive: true }));
+
+    const reveal = () => {
+      if (revealed) return;
+      revealed = true;
+      el.style.opacity = "";
+      if (started) bootMark(`scroll: hidden ${Math.round(performance.now() - t0)}ms`);
+    };
+    const apply = () => {
+      if (userMoved) { reveal(); return; }
+      if (el.clientHeight === 0) return; // tab not on screen yet: wait until it is
+      if (!started) {
+        started = true;
+        t0 = performance.now();
+        revealTimer = setTimeout(reveal, 300);
+        stopTimer = setTimeout(() => { ro?.disconnect(); restoringRef.current = false; }, 3000);
+      }
+      el.scrollTop = target;
+      if (el.scrollHeight - el.clientHeight >= target - 1) reveal();
+    };
+
+    el.style.opacity = "0";
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(apply) : null;
+    ro?.observe(el);
+    Array.from(el.children).forEach((c) => ro?.observe(c));
+    apply();
+
+    return () => {
+      ro?.disconnect();
+      if (revealTimer) clearTimeout(revealTimer);
+      if (stopTimer) clearTimeout(stopTimer);
+      events.forEach((ev) => el.removeEventListener(ev, markMoved));
+      el.style.opacity = "";
+      restoringRef.current = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -520,11 +597,18 @@ useEffect(() => {
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el || !onScrollChange) return;
-    function handleScroll() { onScrollChange!(el!.scrollTop); }
+    if (!el) return;
+    function handleScroll() {
+      if (restoringRef.current) return;
+      onScrollChange?.(el!.scrollTop);
+      saveScroll(noteId, el!.scrollTop);
+    }
     el.addEventListener("scroll", handleScroll, { passive: true });
-    return () => el.removeEventListener("scroll", handleScroll);
-  }, [onScrollChange]);
+    return () => {
+      el.removeEventListener("scroll", handleScroll);
+      flushScroll(noteId);
+    };
+  }, [onScrollChange, noteId]);
 
   // Reload editor content when the store updates it (e.g. after loadNoteContent resolves)
   useEffect(() => {

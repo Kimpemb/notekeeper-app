@@ -16,6 +16,7 @@ import { useUIStore } from "@/features/ui/store/useUIStore";
 import { getAppDataDir } from "@/lib/tauri/fs";
 import { Breadcrumb } from "@/features/editor/components/Editor/Breadcrumb";
 import type { NoteSourceMeta } from "@/types";
+import { getSavedPdfPage, savePdfPage, flushPdfPage } from "@/features/notes/lib/positionMemory";
 
 // pdfjs types — imported lazily so the type-only import doesn't pull the bundle
 type PDFDocumentProxy = import("pdfjs-dist").PDFDocumentProxy;
@@ -123,8 +124,11 @@ if (import.meta.env.DEV) {
         const doc = await loadingTask.promise;
         if (cancelled) { doc.cleanup(); return; }
 
+        const savedPage = await getSavedPdfPage(noteId);
+        if (cancelled) { doc.cleanup(); return; }
         setPdfDoc(doc);
         setPageCount(doc.numPages);
+        if (savedPage) setCurrentPage(Math.max(1, Math.min(doc.numPages, Math.round(savedPage))));
         setLoadState("ready");
     } catch (err) {
         if (cancelled) return;
@@ -225,6 +229,13 @@ useEffect(() => {
 
   function prevPage() { goToPage(currentPage - 1); }
   function nextPage() { goToPage(currentPage + 1); }
+
+  useEffect(() => {
+    if (loadState !== "ready") return;
+    savePdfPage(noteId, currentPage);
+  }, [currentPage, loadState, noteId]);
+
+  useEffect(() => () => flushPdfPage(noteId), [noteId]);
 
   function zoomIn()  { setFitWidth(false); setScale((s) => Math.min(MAX_SCALE, s + SCALE_STEP)); }
   function zoomOut() { setFitWidth(false); setScale((s) => Math.max(MIN_SCALE, s - SCALE_STEP)); }
