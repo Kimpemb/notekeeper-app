@@ -64,6 +64,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   shortcuts: [
     { ctrl: true,              key: ";",  keys: ["Ctrl", ";"],           label: "Toggle backlinks" },
     { ctrl: true,              key: "'",  keys: ["Ctrl", "'"],           label: "Toggle outline" },
+    { ctrl: true, shift: true, key: "o",  keys: ["Ctrl", "Shift", "O"], label: "Toggle sub-page tree" },
     { ctrl: true,              key: "g",  keys: ["Ctrl", "G"],           label: "Open local graph" },
     { ctrl: true, shift: true, key: "s",  keys: ["Ctrl", "Shift", "S"], label: "Toggle similar notes" },
     { ctrl: true, shift: true, key: "g",  keys: ["Ctrl", "Shift", "G"], label: "Toggle graph view" },

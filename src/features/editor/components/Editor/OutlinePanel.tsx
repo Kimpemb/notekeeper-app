@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
 import { useUIStore } from "@/features/ui/store/useUIStore";
 import { revealPosition } from "./editorUtils";
+import { OutlineModeSwitch, SubPageTreePanel } from "./SubPageTreePanel";
+import { useOutlineModeStore } from "./outlineMode";
 
 interface HeadingItem {
   level: 1 | 2 | 3;
@@ -172,7 +174,7 @@ function DotSlot({ level, isActive }: { level: 1 | 2 | 3; isActive: boolean }) {
   );
 }
 
-export function OutlinePanel({ editor, paneId, noteId }: Props) {
+function HeadingsPanel({ editor, paneId, noteId }: Props) {
   const [headings, setHeadings] = useState<HeadingItem[]>([]);
   const [activePos, setActivePos] = useState<number | null>(null);
   // Collapsed H1 sections, by H1 ordinal. Kept in memory; resets per note.
@@ -283,6 +285,8 @@ export function OutlinePanel({ editor, paneId, noteId }: Props) {
         </div>
       </div>
 
+      <OutlineModeSwitch paneId={paneId} />
+
       {/* Body */}
       <div className="flex-1 overflow-y-auto py-2">
         {!editor || headings.length === 0 ? (
@@ -389,4 +393,12 @@ export function OutlinePanel({ editor, paneId, noteId }: Props) {
       </div>
     </div>
   );
+}
+
+// The Outline panel: the note's headings, or its sub-page tree (switch at the top, Ctrl+Shift+O).
+export function OutlinePanel(props: Props) {
+  const mode = useOutlineModeStore((s) => s.modes[props.paneId]);
+  return mode === "subpages"
+    ? <SubPageTreePanel paneId={props.paneId} noteId={props.noteId} />
+    : <HeadingsPanel {...props} />;
 }

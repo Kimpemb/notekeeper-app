@@ -2,6 +2,7 @@
 import { useEffect, useRef } from "react";
 import { useUIStore } from "@/features/ui/store/useUIStore";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { toggleSubPageTree } from "@/features/editor/components/Editor/outlineMode";
 
 interface Tip {
   keys?: string[];
@@ -50,6 +51,7 @@ function getTipAction(description: string, _keys?: string[]): (() => void) | und
       const { outlineOpen, openOutline, closeOutline } = uiStore;
       outlineOpen(paneId) ? closeOutline(paneId) : openOutline(paneId);
     },
+    "Toggle sub-page tree": () => toggleSubPageTree(uiStore.activePaneId),
     "Toggle similar notes": () => {
       const paneId = uiStore.activePaneId;
       const { similarOpen, openSimilar, closeSimilar } = uiStore;
@@ -126,6 +128,7 @@ const TIPS_BY_CATEGORY: { title: string; tips: Tip[] }[] = [
     tips: [
       { keys: ["Ctrl", ";"],            description: "Toggle backlinks" },
       { keys: ["Ctrl", "'"],            description: "Toggle outline" },
+      { keys: ["Ctrl", "Shift", "O"],   description: "Toggle sub-page tree" },
       { keys: ["Ctrl", "Shift", "S"],   description: "Toggle similar notes" },
       { keys: ["Ctrl", "G"],            description: "Open local graph" },
     ],

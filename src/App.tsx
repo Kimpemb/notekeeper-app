@@ -45,6 +45,7 @@ import { NewTabScreen } from "@/features/ui/components/NewTabScreen";
 import { TagsPanel } from "@/features/notes/components/Sidebar/TagsPanel";
 import { BacklinksPanel } from "@/features/editor/components/Editor/BacklinksPanel";
 import { OutlinePanel } from "@/features/editor/components/Editor/OutlinePanel";
+import { toggleSubPageTree } from "@/features/editor/components/Editor/outlineMode";
 import { ChatPanel } from "@/features/ai/components/ChatPanel";
 import { useChatSessionStore } from "@/features/ai/store/useChatSessionStore";
 import { CanvasWorkspace } from "@/features/canvas/components/CanvasWorkspace";
@@ -567,6 +568,12 @@ useEffect(() => {
   const isOpen = pane === 2 ? ui.pane2OutlineOpen : ui.pane1OutlineOpen;
   isOpen ? ui.closeOutline(pane) : ui.openOutline(pane);
 }
+    // Ctrl+Shift+O: the Outline panel on its Sub-pages view (closes it if already there).
+    if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase() === "o") {
+      e.preventDefault();
+      toggleSubPageTree(useUIStore.getState().activePaneId);
+      return;
+    }
     if (ctrl && e.shiftKey && e.key === "?") { e.preventDefault(); openShortcuts(); }
     if (ctrl && e.key === "w")  { e.preventDefault(); closeActiveTab(); }
 if (ctrl && e.shiftKey && e.key.toLowerCase() === "t") { e.preventDefault(); useUIStore.getState().reopenClosedTab(); return; }

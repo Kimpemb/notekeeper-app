@@ -7,6 +7,8 @@ import { shareActiveNote } from "@/features/sharing/lib/shareActiveNote";
 import { useFollowStore } from "@/features/sharing/store/useFollowStore";
 import { pickFollowRoot } from "@/features/sharing/lib/followView";
 import type { Note } from "@/types";
+import { toggleSubPageTree } from "@/features/editor/components/Editor/outlineMode";
+import { copyNoteAsMarkdown, copySubPageTree } from "@/lib/exporters/copyMarkdown";
 
 // ── Breadcrumb builder ────────────────────────────────────────────────────────
 function buildBreadcrumb(noteId: string, notes: Note[]): string {
@@ -272,6 +274,7 @@ const SHORTCUTS = [
   { label: "Find & replace",          keys: ["Ctrl", "H"] },
   { label: "Toggle backlinks",        keys: ["Ctrl", ";"] },
   { label: "Toggle outline",          keys: ["Ctrl", "'"] },
+  { label: "Toggle sub-page tree",    keys: ["Ctrl", "Shift", "O"] },
   { label: "Toggle similar notes",    keys: ["Ctrl", "Shift", "S"] },
   { label: "Open local graph",        keys: ["Ctrl", "G"] },
   { label: "Summarize note",          keys: ["Ctrl", "Shift", "U"] },
@@ -408,6 +411,21 @@ const replacePane2Tab = useUIStore((s) => s.replacePane2Tab);
         outlineOpen(paneId) ? closeOutline(paneId) : openOutline(paneId);
         closePalette(); 
       },
+    },
+    {
+      kind: "action", id: "toggle-subpage-tree", label: "Toggle Sub-page Tree", hint: "Ctrl+Shift+O",
+      action: () => {
+        toggleSubPageTree(useUIStore.getState().activePaneId);
+        closePalette();
+      },
+    },
+    {
+      kind: "action", id: "copy-note-md", label: "Copy Current Note as Markdown", hint: "",
+      action: async () => { closePalette(); await copyNoteAsMarkdown(); },
+    },
+    {
+      kind: "action", id: "copy-subpage-tree", label: "Copy Sub-page Tree as Markdown", hint: "",
+      action: async () => { closePalette(); await copySubPageTree(); },
     },
     {
       kind: "action", id: "toggle-file-tree", label: "Toggle File Tree", hint: "",

@@ -7,7 +7,7 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Bookmark, Ellipsis, FileText, FileType, FileDown, Braces,
-  History, ListTree, Link2, Sparkles, Share,
+  History, ListTree, Link2, Sparkles, Share, Copy, FolderTree,
 } from "lucide-react";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useUIStore } from "@/features/ui/store/useUIStore";
@@ -15,6 +15,7 @@ import { useCanShare } from "@/features/sharing/lib/useCanShare";
 import { useShareMarkerStore } from "@/features/sharing/store/useShareMarkerStore";
 import { shareButtonView } from "@/features/sharing/lib/shareButtonText";
 import { requestOpenShare } from "@/features/sharing/lib/shareOpenEvent";
+import { copyNoteAsMarkdown, copySubPageTree } from "@/lib/exporters/copyMarkdown";
 
 const MENU_W = 232;
 
@@ -132,6 +133,16 @@ export const NoteActionsMenu = memo(({ noteId, paneId }: Props) => {
     {
       kind: "item", id: "json", label: "JSON", icon: <Braces size={ICON} />,
       onSelect: run(() => exportHandlers?.exportNoteJson(noteId)),
+    },
+    { kind: "divider", id: "d-copy" },
+    { kind: "heading", id: "h-copy", label: "Copy" },
+    {
+      kind: "item", id: "copy-md", label: "As Markdown", icon: <Copy size={ICON} />,
+      onSelect: run(async () => { await copyNoteAsMarkdown(noteId); }),
+    },
+    {
+      kind: "item", id: "copy-tree", label: "Sub-page tree", icon: <FolderTree size={ICON} />,
+      onSelect: run(async () => { await copySubPageTree(noteId); }),
     },
     { kind: "divider", id: "d2" },
     {
