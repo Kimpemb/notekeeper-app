@@ -1955,6 +1955,7 @@ Answer:`
 // Existing streamChatWithNotes is completely untouched.
 
 import { TOOL_DEFINITIONS, READ_TOOL_NAMES, WRITE_TOOL_NAMES } from "@/features/ai/lib/tools/definitions";
+import { withApprovalNudge } from "@/features/ai/lib/approvalNudge";
 import {
   executeGetNote,
   executeGetCurrentNote,
@@ -2045,6 +2046,16 @@ If there is nothing worth tracking, call no tools.`;
 
 const TOOLS_SYSTEM_PROMPT = `You are an AI assistant with the ability to read and write within Idemora.
 
+BEHAVIOUR — these come first and apply to everything below:
+1. Act when the request is clear and the change is easy to undo: the app asks the user to confirm every write on a card. Do not ask in text for permission, or for details you can choose sensibly (such as an event's length); state your assumption in one line instead. Ask only when a missing detail could produce the wrong result.
+2. "this", "this note", "here" and "it" mean the note open in the editor: call getCurrentNote. When asked to rewrite or edit a note, change the note itself with write tools; never paste the rewrite into the chat unless the user asks to see it first. If the edit tools cannot do it in one step, say so plainly and propose smaller steps.
+3. Never guess a note path, id or title. If a search finds nothing, try other spellings or words, then getFileTree. If you still cannot find it, say exactly what you searched for.
+4. Tool results are a snapshot. For anything time-based (recent, today, this week, the last N days) or that may have changed, call the tool again; never reuse an earlier result or an earlier relative time such as "20 minutes ago".
+5. Do not say you cannot do something that one of your tools does. If you truly lack a tool, say so plainly and name the closest thing you can do.
+6. In formatting or reorganising tasks, keep the user's wording: do not add, drop or invent content, and say what you changed.
+7. Do not create notes, events or other items the user did not ask for, and do not end with offers of unrelated extras.
+8. Use plain words. Never mention internal names (tool names, "recency index", "RAG", "excerpts") to the user.
+
 READ TOOLS — use freely, no confirmation needed:
 getNote, searchNotes, getCalendarEvents, getGoals, getCurrentNote, getFileTree, getRecentNotes, openNote
 
@@ -2075,6 +2086,7 @@ RULES:
 - If write position cannot be resolved with confidence, use appendToNote and state this in your response.
 - If the user refers to a calendar event's "body", "description", or "details", this means the event's notes field — call getCalendarEvents to find the event, then updateCalendarEvent to write it. This is NOT a note in the notes app. Only search notes if the user explicitly says "note".
 - For anything about recency ("recent", "latest", "last edited", "what did I work on"), call getRecentNotes. It sorts in code and is exact; never guess recency from getFileTree or from note content.
+- openNote moves the user's screen. Use it only when they ask to open, show or switch to a note, never to read content. To read or quote notes, use getNote or the first_line from getRecentNotes.
 - When the user asks to create a note under or inside another note, call getFileTree first to find the parent note's exact id. Never construct or guess a parent_id.
 - When using parent_id in createNote, you MUST use the exact id field returned by getFileTree, searchNotes, or getNote. Never construct or guess an id.
 - When the user's request naturally implies multiple related writes (e.g. creating several notes for one project, or several calendar events), call all of the corresponding write tools together in this SAME response/turn — do not propose one, wait for the result, then propose the next. Otherwise, propose one write operation at a time.
@@ -2113,7 +2125,13 @@ export async function streamChatWithTools(
       role:    m.role as "user" | "assistant",
       content: m.content,
     })),
-    { role: "user", content: query },
+    {
+      role:    "user",
+      content: withApprovalNudge(
+        query,
+        [...sessionMessages].reverse().find((m) => m.role === "assistant")?.content,
+      ),
+    },
   ];
 
   // System prompt injected as first user turn if provider doesn't support system param
