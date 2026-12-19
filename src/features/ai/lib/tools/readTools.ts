@@ -25,6 +25,7 @@ import type { Note }                            from "@/types";
 import type { GoalStatusFilter }                from "@/features/goals/db/goalQueries";
 import type { LayerKey }                        from "@/features/calendar/db/calendarQueries";
 import { prosemirrorBodyToMarkdown }            from "@/lib/exporters/markdown";
+import { selectRecent, notePath, firstLine, timeAgo, type RecentRow } from "@/features/ai/lib/tools/recentNotes";
 import {
   getOrCreateThoughtGraphForEpisode,
   getThoughtGraphsForNote,
@@ -256,6 +257,22 @@ async function noteToReadShape(note: Note) {
 
 // ─── getNote ──────────────────────────────────────────────────────────────────
 
+/**
+ * The model sometimes passes a shortened id copied from a source list ("5c9feb91…").
+ * Returns the full id when the prefix matches exactly one note, else null.
+ */
+async function resolveNoteIdPrefix(id: string): Promise<string | null> {
+  const prefix = id.replace(/[^0-9a-fA-F-]/g, "");
+  if (prefix.length < 6 || prefix.length >= 36) return null;
+  const { getDb } = await import("@/features/notes/db/client");
+  const db = await getDb();
+  const rows = await db.select<{ id: string }[]>(
+    `SELECT id FROM notes WHERE id LIKE $1 AND deleted_at IS NULL LIMIT 2`,
+    [prefix + "%"],
+  );
+  return rows.length === 1 ? rows[0].id : null;
+}
+
 export async function executeGetNote(input: {
   title?: string;
   id?:    string;
@@ -265,18 +282,8 @@ export async function executeGetNote(input: {
     if (input.id) {
       let note = await getNoteById(input.id);
       if (!note) {
-        // The model sometimes passes a shortened id copied from a source list ("5c9feb91…").
-        // Accept it when it matches exactly one note.
-        const prefix = input.id.replace(/[^0-9a-fA-F-]/g, "");
-        if (prefix.length >= 6 && prefix.length < 36) {
-          const { getDb } = await import("@/features/notes/db/client");
-          const db = await getDb();
-          const rows = await db.select<{ id: string }[]>(
-            `SELECT id FROM notes WHERE id LIKE $1 AND deleted_at IS NULL LIMIT 2`,
-            [prefix + "%"],
-          );
-          if (rows.length === 1) note = await getNoteById(rows[0].id);
-        }
+        const full = await resolveNoteIdPrefix(input.id);
+        if (full) note = await getNoteById(full);
       }
       if (!note || note.deleted_at !== null) {
         return { success: false, error: `Note with id "${input.id}" not found.` };
@@ -325,7 +332,11 @@ export async function executeOpenNote(input: {
 }): Promise<ReadToolResult> {
   try {
     if (input.id) {
-      const note = await getNoteById(input.id);
+      let note = await getNoteById(input.id);
+      if (!note) {
+        const full = await resolveNoteIdPrefix(input.id);
+        if (full) note = await getNoteById(full);
+      }
       if (!note || note.deleted_at !== null) {
         return { success: false, error: `Note with id "${input.id}" not found.` };
       }
@@ -545,6 +556,80 @@ export async function executeGetFileTree(): Promise<ReadToolResult> {
   }
 }
 
+// ─── getRecentNotes ───────────────────────────────────────────────────────────
+// Which notes were edited (or created) most recently. The ranking and the "3 days ago"
+// wording are computed here in code; the model only reads the result.
+// Same visibility rules as getFileTree: no shared copies, no notes hidden from the AI.
+
+export async function executeGetRecentNotes(input: {
+  limit?:      number;
+  sort?:       string;
+  parent_id?:  string;
+  since_days?: number;
+}): Promise<ReadToolResult> {
+  try {
+    const { getDb } = await import("@/features/notes/db/client");
+    const db = await getDb();
+    const rows = await db.select<RecentRow[]>(
+      `SELECT id, title, parent_id, updated_at, created_at, source_type FROM notes
+       WHERE deleted_at IS NULL AND ${notCopySql("id")} AND COALESCE(rag_excluded, 0) = 0`
+    );
+
+    let parentId: string | undefined;
+    if (input.parent_id) {
+      parentId = rows.some((r) => r.id === input.parent_id)
+        ? input.parent_id
+        : (await resolveNoteIdPrefix(input.parent_id)) ?? undefined;
+      if (!parentId || !rows.some((r) => r.id === parentId)) {
+        return { success: false, error: `Parent note "${input.parent_id}" not found.` };
+      }
+    }
+
+    const now  = Date.now();
+    const sort = input.sort === "created" ? "created" : "modified";
+    const days = typeof input.since_days === "number" && input.since_days > 0 ? input.since_days : undefined;
+    const picked = selectRecent(rows, {
+      limit:    input.limit,
+      sort,
+      parentId,
+      sinceMs:  days ? now - days * 86_400_000 : undefined,
+    });
+
+    const snippets = new Map<string, string>();
+    if (picked.length > 0) {
+      const marks = picked.map((_, i) => `$${i + 1}`).join(",");
+      const snips = await db.select<{ id: string; snip: string | null }[]>(
+        `SELECT id, substr(plaintext, 1, 400) AS snip FROM notes WHERE id IN (${marks})`,
+        picked.map((p) => p.id),
+      );
+      for (const s of snips) snippets.set(s.id, s.snip ?? "");
+    }
+
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const key  = sort === "created" ? "created_at" : "updated_at";
+    return {
+      success: true,
+      data: {
+        sorted_by: sort === "created" ? "creation time, newest first" : "last edit time, newest first",
+        count:     picked.length,
+        notes: picked.map((n) => ({
+          id:         n.id,
+          title:      n.title,
+          path:       notePath(n.id, byId),
+          type:       n.source_type ?? "note",
+          updated_at: new Date(n.updated_at).toISOString(),
+          updated_ago: timeAgo(n.updated_at, now),
+          created_at: new Date(n.created_at).toISOString(),
+          first_line: firstLine(snippets.get(n.id)),
+          sort_time:  new Date(n[key]).toISOString(),
+        })),
+      },
+    };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 // ─── Thought Graph read tools ─────────────────────────────────────────────────
 
 export async function executeGetThoughtGraph(input: {
@@ -624,6 +709,11 @@ export async function executeReadTool(
     case "getFileTree":
       return executeGetFileTree();
 
+    case "getRecentNotes":
+      return executeGetRecentNotes(
+        toolInput as { limit?: number; sort?: string; parent_id?: string; since_days?: number }
+      );
+
     case "getThoughtGraph":
       return executeGetThoughtGraph(toolInput as { note_id: string });
 
@@ -674,6 +764,7 @@ Examples:
 - "do I have time for X on Thursday" (needs getCalendarEvents to check availability)
 - "am I busy tomorrow" (needs getCalendarEvents)
 - "what's on my calendar" (needs getCalendarEvents)
+- "what did I edit recently" / "open my 5 newest notes" (needs getRecentNotes)
 - "do I have any gaps this afternoon" (needs getCalendarEvents)
 
 "chat" = everything else: questions, explanations, analysis, summarisation

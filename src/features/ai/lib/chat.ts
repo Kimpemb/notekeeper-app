@@ -1962,6 +1962,7 @@ import {
   executeGetCalendarEvents,
   executeGetGoals,
   executeGetFileTree,
+  executeGetRecentNotes,
   executeGetThoughtGraph,
   executeGetThoughtNodes,
   executeOpenNote,
@@ -2045,7 +2046,7 @@ If there is nothing worth tracking, call no tools.`;
 const TOOLS_SYSTEM_PROMPT = `You are an AI assistant with the ability to read and write within Idemora.
 
 READ TOOLS — use freely, no confirmation needed:
-getNote, searchNotes, getCalendarEvents, getGoals, getCurrentNote, getFileTree, openNote
+getNote, searchNotes, getCalendarEvents, getGoals, getCurrentNote, getFileTree, getRecentNotes, openNote
 
 WRITE TOOLS — propose only, never assume execution:
 appendToNote, insertInNote, replaceInNote, createNote, moveNote,
@@ -2073,6 +2074,7 @@ RULES:
 - For assignment solving: call getCurrentNote or getNote first. Work only from actual note content.
 - If write position cannot be resolved with confidence, use appendToNote and state this in your response.
 - If the user refers to a calendar event's "body", "description", or "details", this means the event's notes field — call getCalendarEvents to find the event, then updateCalendarEvent to write it. This is NOT a note in the notes app. Only search notes if the user explicitly says "note".
+- For anything about recency ("recent", "latest", "last edited", "what did I work on"), call getRecentNotes. It sorts in code and is exact; never guess recency from getFileTree or from note content.
 - When the user asks to create a note under or inside another note, call getFileTree first to find the parent note's exact id. Never construct or guess a parent_id.
 - When using parent_id in createNote, you MUST use the exact id field returned by getFileTree, searchNotes, or getNote. Never construct or guess an id.
 - When the user's request naturally implies multiple related writes (e.g. creating several notes for one project, or several calendar events), call all of the corresponding write tools together in this SAME response/turn — do not propose one, wait for the result, then propose the next. Otherwise, propose one write operation at a time.
@@ -2585,6 +2587,11 @@ async function executeReadTool(
 
     case "getFileTree":
       return executeGetFileTree();
+
+    case "getRecentNotes":
+      return executeGetRecentNotes(
+        toolInput as { limit?: number; sort?: string; parent_id?: string; since_days?: number }
+      );
 
     case "getThoughtGraph":
       return executeGetThoughtGraph(toolInput as { note_id: string });

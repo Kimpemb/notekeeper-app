@@ -118,6 +118,28 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   },
 
   {
+    name: "getRecentNotes",
+    description:
+      "List notes ordered by when they were last edited (or created), newest first. " +
+      "ALWAYS use this for 'recent', 'latest', 'last edited', 'what did I work on', " +
+      "'my newest notes' and similar. Ranking and 'x days ago' wording are computed by code, " +
+      "so the result is exact; never estimate recency from getFileTree or note content. " +
+      "Each entry has id, title, path, type, updated_at, updated_ago, created_at and first_line. " +
+      "Optional: limit (default 10, max 50), sort ('modified' default or 'created'), " +
+      "parent_id (only notes inside that note, any depth), since_days (only notes from the last N days).",
+    input_schema: {
+      type: "object",
+      properties: {
+        limit:      { type: "number", description: "How many notes to return (default 10, max 50)." },
+        sort:       { type: "string", description: "'modified' (default) or 'created'." },
+        parent_id:  { type: "string", description: "Only notes inside this note (any depth). Use an id from getFileTree, searchNotes or getNote." },
+        since_days: { type: "number", description: "Only notes edited (or created, with sort='created') in the last N days." },
+      },
+      required: [],
+    },
+  },
+
+  {
     name: "getThoughtGraph",
     description:
       "Retrieve the merged thought graph for a note — all reasoning nodes/edges " +
@@ -643,6 +665,7 @@ export const READ_TOOL_NAMES = new Set([
   "getGoals",
   "getCurrentNote",
   "getFileTree",
+  "getRecentNotes",
   "getThoughtGraph",
   "getThoughtNodes",
   "openNote",
