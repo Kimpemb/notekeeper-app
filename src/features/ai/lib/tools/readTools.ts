@@ -25,7 +25,7 @@ import type { Note }                            from "@/types";
 import type { GoalStatusFilter }                from "@/features/goals/db/goalQueries";
 import type { LayerKey }                        from "@/features/calendar/db/calendarQueries";
 import { prosemirrorBodyToMarkdown }            from "@/lib/exporters/markdown";
-import { selectRecent, notePath, firstLine, timeAgo, type RecentRow } from "@/features/ai/lib/tools/recentNotes";
+import { selectRecent, notePath, firstLine, timeAgo, dayLabel, type RecentRow } from "@/features/ai/lib/tools/recentNotes";
 import {
   getOrCreateThoughtGraphForEpisode,
   getThoughtGraphsForNote,
@@ -619,7 +619,9 @@ export async function executeGetRecentNotes(input: {
           type:       n.source_type ?? "note",
           updated_at: new Date(n.updated_at).toISOString(),
           updated_ago: timeAgo(n.updated_at, now),
+          updated_day: dayLabel(n.updated_at, now),
           created_at: new Date(n.created_at).toISOString(),
+          created_day: dayLabel(n.created_at, now),
           first_line: firstLine(snippets.get(n.id)),
           sort_time:  new Date(n[key]).toISOString(),
         })),

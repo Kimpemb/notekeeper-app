@@ -124,7 +124,9 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
       "ALWAYS use this for 'recent', 'latest', 'last edited', 'what did I work on', " +
       "'my newest notes' and similar. Ranking and 'x days ago' wording are computed by code, " +
       "so the result is exact; never estimate recency from getFileTree or note content. " +
-      "Each entry has id, title, path, type, updated_at, updated_ago, created_at and first_line. " +
+      "Each entry has id, title, path, type, updated_at, updated_ago, updated_day ('Today', 'Yesterday' or a date), " +
+      "created_at, created_day and first_line. Group by updated_day exactly as given; do not work out days yourself. " +
+      "first_line is already included, so do NOT open or read notes just to quote their first line. " +
       "Optional: limit (default 10, max 50), sort ('modified' default or 'created'), " +
       "parent_id (only notes inside that note, any depth), since_days (only notes from the last N days).",
     input_schema: {
@@ -175,7 +177,9 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
       "Open a note in the editor by title or ID, bringing it into view for the user. " +
       "Use this when the user asks you to open, show, or switch to a specific note — " +
       "e.g. 'open my automata notes', 'switch to the Forouzan chapter note', 'show me X'. " +
-      "This does not return note content for you to read — call getNote separately if you also need its content.",
+      "This moves the user's screen to the note and does not return its content. " +
+      "Use it ONLY when the user asks to open, show or switch to a note, and open at most 3 notes in one reply " +
+      "(list the rest instead). To read or quote notes, use getNote, or the first_line from getRecentNotes; never open a note just to read it.",
     input_schema: {
       type: "object",
       properties: {

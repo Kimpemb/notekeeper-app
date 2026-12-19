@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  clampLimit, descendantIds, selectRecent, notePath, firstLine, timeAgo, type RecentRow,
+  clampLimit, descendantIds, selectRecent, notePath, firstLine, timeAgo, dayLabel, type RecentRow,
 } from "./recentNotes";
 
 const row = (id: string, parent_id: string | null, updated_at: number, created_at = updated_at): RecentRow =>
@@ -99,5 +99,21 @@ describe("timeAgo", () => {
   });
   it("does not go negative for a future time", () => {
     expect(timeAgo(now + 5000, now)).toBe("just now");
+  });
+});
+
+describe("dayLabel", () => {
+  const now = new Date(2026, 11, 19, 15, 0).getTime();   // Sat 19 Dec 2026, 15:00 local
+  it("calls the same calendar day Today, even late at night", () => {
+    expect(dayLabel(new Date(2026, 11, 19, 0, 5).getTime(), now)).toBe("Today");
+  });
+  it("calls 20 hours ago Yesterday when it crossed midnight", () => {
+    expect(dayLabel(now - 20 * 3_600_000, now)).toBe("Yesterday");
+  });
+  it("names an earlier day this year with its weekday", () => {
+    expect(dayLabel(new Date(2026, 11, 16, 9, 0).getTime(), now)).toBe("Wednesday, Dec 16");
+  });
+  it("adds the year for an earlier year", () => {
+    expect(dayLabel(new Date(2025, 11, 30, 9, 0).getTime(), now)).toBe("Dec 30, 2025");
   });
 });

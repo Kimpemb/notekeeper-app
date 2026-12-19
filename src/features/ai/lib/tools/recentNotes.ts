@@ -102,3 +102,19 @@ export function timeAgo(ms: number, now: number): string {
   if (day < 365) return unit(Math.floor(day / 30), "month");
   return unit(Math.floor(day / 365), "year");
 }
+
+/**
+ * "Today", "Yesterday", "Wednesday, Dec 16" (same year) or "Dec 30, 2025", in the user's local
+ * time, so the model never has to decide which calendar day an edit fell on.
+ */
+export function dayLabel(ms: number, now: number): string {
+  const d = new Date(ms);
+  const n = new Date(now);
+  const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((startOf(n) - startOf(d)) / 86_400_000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return d.getFullYear() === n.getFullYear()
+    ? d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })
+    : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
