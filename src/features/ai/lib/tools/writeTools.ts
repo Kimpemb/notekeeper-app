@@ -68,7 +68,8 @@ import {
   type ThoughtNodeState,
   type ThoughtEdgeRelation,
 } from "@/features/graph/db/thoughtGraphQueries";
-import { resolveActiveThoughtGraphId } from "./readTools";
+import { resolveActiveThoughtGraphId, resolveNoteIdPrefix } from "./readTools";
+import { assembleRewrite } from "./rewriteNote";
 // ─── Block-ID backfill for tool-generated nodes ──────────────────────────────
 //
 // Write-tool operations never pass through a mounted TipTap editor, so the
@@ -141,6 +142,7 @@ export interface WriteToolResult {
   createdEvents?:       { id: string; title: string; date: string; time: string | null }[];
   coverageAssignments?: { eventId: string; unitTitles: string[] }[];
   unassignedUnitTitles?: string[];  // units the packer couldn't fit anywhere — surfaced, not dropped (§8.2)
+  resultNote?:          string;     // plain-language detail the model should relay (e.g. what a rewrite kept)
 }
 
 export interface CalendarConflict {
@@ -455,6 +457,172 @@ export async function undoReplaceInNote(
   window.dispatchEvent(
     new CustomEvent("idemora:note-updated", { detail: { noteId: undoData.noteId } })
   );
+}
+
+// ─── rewriteNote ──────────────────────────────────────────────────────────────
+// Replaces the whole body in ONE write. That matters for version history: the DB
+// keeps only the newest 50 versions per note, so a rewrite done as many block
+// edits would push the user's real history out of the window.
+
+export interface RewriteNoteInput {
+  note_id: string;
+  content: string;
+}
+
+export interface RewriteNoteUndoData {
+  noteId:            string;
+  originalContent:   string;
+  originalPlaintext: string;
+}
+
+async function findNoteByAnyId(id: string) {
+  let note = await getNoteById(id);
+  if (!note) {
+    const full = await resolveNoteIdPrefix(id);
+    if (full) note = await getNoteById(full);
+  }
+  return note && note.deleted_at === null ? note : null;
+}
+
+export async function executeRewriteNote(
+  input: RewriteNoteInput
+): Promise<WriteToolResult> {
+  try {
+    const note = await findNoteByAnyId(input.note_id);
+    if (!note) {
+      return { success: false, error: `Note ${input.note_id} not found.` };
+    }
+    if (typeof input.content !== "string" || !input.content.trim()) {
+      return { success: false, error: "empty_rewrite: content is empty. Send the complete new body of the note." };
+    }
+
+    const originalContent   = note.content ?? JSON.stringify({ type: "doc", content: [] });
+    const originalPlaintext = note.plaintext ?? "";
+
+    let doc: { type: string; content?: unknown[] };
+    try {
+      doc = note.content ? JSON.parse(note.content) : { type: "doc", content: [] };
+    } catch {
+      doc = { type: "doc", content: [] };
+    }
+    if (!Array.isArray(doc.content)) doc.content = [];
+
+    const { content, keptAtEnd, lostNested, repairedImages } = assembleRewrite(
+      doc.content,
+      input.content,
+      (md) => {
+        const nodes = (markdownToDoc(md) as { content?: unknown[] }).content ?? [];
+        backfillBlockIds(nodes);
+        return nodes;
+      },
+    );
+    if (content.length === 0) {
+      return { success: false, error: "empty_rewrite: the new content produced no blocks." };
+    }
+
+    const newDoc      = { ...doc, type: "doc", content };
+    const contentJson = JSON.stringify(newDoc);
+    const plaintext   = extractPlaintext(newDoc);
+
+    await updateNote(note.id, { content: contentJson, plaintext });
+    await refreshNoteInStore(note.id);
+    window.dispatchEvent(
+      new CustomEvent("idemora:note-updated", { detail: { noteId: note.id } })
+    );
+
+    const notes: string[] = [];
+    if (keptAtEnd > 0) {
+      notes.push(`${keptAtEnd} sub-page/embedded block(s) you did not include were kept and placed at the end of the note.`);
+    }
+    if (lostNested > 0) {
+      notes.push(`${lostNested} sub-page/embedded block(s) that were nested inside other blocks are no longer in the note; the previous version is in version history.`);
+    }
+
+    if (repairedImages > 0) {
+      notes.push(`${repairedImages} image path(s) were restored to the original files.`);
+    }
+
+    return {
+      success:    true,
+      noteId:     note.id,
+      noteTitle:  note.title,
+      resultNote: notes.length ? notes.join(" ") : undefined,
+      undoData:   { noteId: note.id, originalContent, originalPlaintext } satisfies RewriteNoteUndoData,
+    };
+  } catch (err) {
+    return { success: false, error: String(err) };
+  }
+}
+
+export async function undoRewriteNote(undoData: RewriteNoteUndoData): Promise<void> {
+  await updateNote(undoData.noteId, {
+    content:   undoData.originalContent,
+    plaintext: undoData.originalPlaintext,
+  });
+  await refreshNoteInStore(undoData.noteId);
+  window.dispatchEvent(
+    new CustomEvent("idemora:note-updated", { detail: { noteId: undoData.noteId } })
+  );
+}
+
+// ─── restoreNoteVersion ───────────────────────────────────────────────────────
+
+export interface RestoreNoteVersionInput {
+  note_id:    string;
+  version_id: string;
+}
+
+export type RestoreNoteVersionUndoData = RewriteNoteUndoData;
+
+export async function executeRestoreNoteVersion(
+  input: RestoreNoteVersionInput
+): Promise<WriteToolResult> {
+  try {
+    const note = await findNoteByAnyId(input.note_id);
+    if (!note) {
+      return { success: false, error: `Note ${input.note_id} not found.` };
+    }
+
+    const { getDb } = await import("@/features/notes/db/client");
+    const db = await getDb();
+    const wanted = String(input.version_id ?? "").replace(/[^0-9a-fA-F]/g, "");
+    if (wanted.length < 6) {
+      return { success: false, error: "version_id missing or too short. Call listNoteVersions and pass a version_id from it." };
+    }
+    const rows = await db.select<{ id: string; content: string; plaintext: string }[]>(
+      `SELECT id, content, plaintext FROM note_versions WHERE note_id = $1 AND id LIKE $2 LIMIT 2`,
+      [note.id, wanted + "%"],
+    );
+    if (rows.length === 0) {
+      return { success: false, error: `Version ${input.version_id} not found for this note. Call listNoteVersions.` };
+    }
+    if (rows.length > 1) {
+      return { success: false, error: `Version id ${input.version_id} is ambiguous. Pass more characters.` };
+    }
+
+    const originalContent   = note.content ?? JSON.stringify({ type: "doc", content: [] });
+    const originalPlaintext = note.plaintext ?? "";
+
+    await updateNote(note.id, { content: rows[0].content, plaintext: rows[0].plaintext });
+    await refreshNoteInStore(note.id);
+    window.dispatchEvent(
+      new CustomEvent("idemora:note-updated", { detail: { noteId: note.id } })
+    );
+
+    return {
+      success:    true,
+      noteId:     note.id,
+      noteTitle:  note.title,
+      resultNote: "The content before the restore was saved as a new version, so the restore can be undone.",
+      undoData:   { noteId: note.id, originalContent, originalPlaintext } satisfies RestoreNoteVersionUndoData,
+    };
+  } catch (err) {
+    return { success: false, error: String(err) };
+  }
+}
+
+export async function undoRestoreNoteVersion(undoData: RestoreNoteVersionUndoData): Promise<void> {
+  return undoRewriteNote(undoData);
 }
 
 // ─── deleteBlocksInNote ───────────────────────────────────────────────────────
