@@ -87,6 +87,8 @@ const TOOL_KIND: Record<string, WriteKind> = {
   appendToNote:          "EDIT",
   insertInNote:          "EDIT",
   replaceInNote:         "EDIT",
+  rewriteNote:           "EDIT",
+  restoreNoteVersion:    "EDIT",
   updateGoal:            "EDIT",
   updateCalendarEvent:   "EDIT",
   linkNoteToEvent:       "EDIT",

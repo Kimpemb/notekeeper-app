@@ -142,6 +142,37 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   },
 
   {
+    name: "listNoteVersions",
+    description:
+      "List the saved version history of one note, newest first. Each entry has version_id, saved_at, saved_ago, saved_day, chars and first_line. " +
+      "Use for 'what did this note look like before', 'undo that rewrite', 'show earlier versions'. " +
+      "Only the newest 50 versions are kept. Sorting and dates are computed by code; use them as given.",
+    input_schema: {
+      type: "object",
+      properties: {
+        note_id: { type: "string", description: "UUID of the note (a unique id prefix also works)." },
+        limit:   { type: "number", description: "How many versions to return (default 20, max 50)." },
+      },
+      required: ["note_id"],
+    },
+  },
+
+  {
+    name: "getNoteVersion",
+    description:
+      "Read the full content of one saved version of a note, as markdown. Use a version_id from listNoteVersions. " +
+      "Use it to compare with the current note or to recover part of an earlier version.",
+    input_schema: {
+      type: "object",
+      properties: {
+        note_id:    { type: "string", description: "UUID of the note." },
+        version_id: { type: "string", description: "version_id from listNoteVersions." },
+      },
+      required: ["note_id", "version_id"],
+    },
+  },
+
+  {
     name: "getThoughtGraph",
     description:
       "Retrieve the merged thought graph for a note — all reasoning nodes/edges " +
@@ -246,6 +277,43 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
         new_content: { type: "string", description: "Replacement content as markdown. Will be parsed into the appropriate node types." },
       },
       required: ["note_id", "block_id", "new_content"],
+    },
+  },
+
+  {
+    name: "rewriteNote",
+    description:
+      "Replace the ENTIRE body of a note with new markdown in ONE write (one version-history entry, one undo). " +
+      "Use this for 'rewrite', 'reformat', 'reorganise', 'clean up', 'add proper headings to' a whole note. " +
+      "Workflow: call getNote (or getCurrentNote) once, then call rewriteNote once with the COMPLETE new body. " +
+      "Anything you leave out of 'content' is removed from the note, so include everything that should stay. " +
+      "Keep the <!-- subpage: ... -->, <!-- dataview: ... --> and <!-- blockref: ... --> comment lines exactly as getNote showed them, " +
+      "in the position you want; any you omit are kept and moved to the end. " +
+      "Write toggles with the <div data-toggle> shape described in getNote's nodes_note, never <details>. " +
+      "Do not use this for small edits (use replaceInNote, insertInNote or appendToNote). " +
+      "Never split one rewrite into many block edits. The previous version stays in version history.",
+    input_schema: {
+      type: "object",
+      properties: {
+        note_id: { type: "string", description: "UUID of the note to rewrite." },
+        content: { type: "string", description: "The complete new body of the note as markdown." },
+      },
+      required: ["note_id", "content"],
+    },
+  },
+
+  {
+    name: "restoreNoteVersion",
+    description:
+      "Restore a note to one of its saved versions. Use a version_id from listNoteVersions. " +
+      "The current content is saved as a new version first, so the restore can be undone.",
+    input_schema: {
+      type: "object",
+      properties: {
+        note_id:    { type: "string", description: "UUID of the note." },
+        version_id: { type: "string", description: "version_id from listNoteVersions." },
+      },
+      required: ["note_id", "version_id"],
     },
   },
 
@@ -670,6 +738,8 @@ export const READ_TOOL_NAMES = new Set([
   "getCurrentNote",
   "getFileTree",
   "getRecentNotes",
+  "listNoteVersions",
+  "getNoteVersion",
   "getThoughtGraph",
   "getThoughtNodes",
   "openNote",
@@ -679,6 +749,8 @@ export const WRITE_TOOL_NAMES = new Set([
   "appendToNote",
   "insertInNote",
   "replaceInNote",
+  "rewriteNote",
+  "restoreNoteVersion",
   "deleteBlocksInNote",
   "createNote",
   "moveNote",

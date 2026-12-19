@@ -10,6 +10,8 @@ import {
   executeAppendToNote,
   executeInsertInNote,
   executeReplaceInNote,
+  executeRewriteNote,
+  executeRestoreNoteVersion,
   executeDeleteBlocksInNote,
   executeCreateNote,
   executeMoveNote,
@@ -27,6 +29,8 @@ import {
   undoAppendToNote,
   undoInsertInNote,
   undoReplaceInNote,
+  undoRewriteNote,
+  undoRestoreNoteVersion,
   undoDeleteBlocksInNote,
   undoCreateNote,
   undoMoveNote,
@@ -57,6 +61,8 @@ import {
   type AppendToNoteInput,
   type InsertInNoteInput,
   type ReplaceInNoteInput,
+  type RewriteNoteInput,
+  type RestoreNoteVersionInput,
   type DeleteBlocksInNoteInput,
   type CreateNoteInput,
   type MoveNoteInput,
@@ -74,6 +80,8 @@ import {
   type AppendToNoteUndoData,
   type InsertInNoteUndoData,
   type ReplaceInNoteUndoData,
+  type RewriteNoteUndoData,
+  type RestoreNoteVersionUndoData,
   type DeleteBlocksInNoteUndoData,
   type CreateNoteUndoData,
   type MoveNoteUndoData,
@@ -126,6 +134,7 @@ export interface PendingWrite {
   undoData?:           unknown;       // populated after execution
   undoExpiry?:         number;        // Date.now() + 60_000
   insertedViaFallback?: boolean;      // set when insertInNote fell back to append
+  resultNote?:         string;        // detail the model should relay (e.g. what a rewrite kept)
   errorMessage?:       string;
   createdEvents?:      { id: string; title: string; date: string; time: string | null }[];
   coverageAssignments?: { eventId: string; unitTitles: string[] }[];
@@ -225,6 +234,7 @@ export const useConfirmationGate = create<ConfirmationGateState>((set, get) => (
         undoData:            result.undoData,
         undoExpiry:          Date.now() + 60_000,
         insertedViaFallback: result.insertedViaFallback ?? pw.insertedViaFallback,
+        resultNote:          (result as unknown as { resultNote?: string }).resultNote,
         createdEvents:       (result as unknown as { createdEvents?: PendingWrite["createdEvents"] }).createdEvents,
         coverageAssignments: (result as unknown as { coverageAssignments?: PendingWrite["coverageAssignments"] }).coverageAssignments,
         unassignedUnitTitles: (result as unknown as { unassignedUnitTitles?: PendingWrite["unassignedUnitTitles"] }).unassignedUnitTitles,
@@ -433,6 +443,31 @@ export function buildWritePreview(
         description:   "Replacing existing content",
         ...truncateContent(diffPreview),
         isDestructive: true,
+        isBatch:       false,
+      };
+    }
+
+    case "rewriteNote": {
+      const noteId  = toolInput.note_id as string;
+      const content = String(toolInput.content ?? "");
+      const title   = noteTitleMap.get(noteId) ?? noteId;
+      return {
+        title:         `Rewrite "${title}"`,
+        description:   "Replacing the whole note in one step. The previous version stays in version history.",
+        ...truncateContent(content),
+        isDestructive: false,
+        isBatch:       false,
+      };
+    }
+
+    case "restoreNoteVersion": {
+      const noteId = toolInput.note_id as string;
+      const title  = noteTitleMap.get(noteId) ?? noteId;
+      return {
+        title:         `Restore earlier version of "${title}"`,
+        description:   "The current content is saved as a new version first, so this can be undone.",
+        ...truncateContent(`Restore version ${String(toolInput.version_id ?? "").slice(0, 8)}`),
+        isDestructive: false,
         isBatch:       false,
       };
     }
@@ -793,6 +828,7 @@ async function dispatch(
   error?:              string;
   undoData?:           unknown;
   insertedViaFallback?: boolean;
+  resultNote?:         string;
 }> {
   const input = toolInput as Record<string, unknown>;
 
@@ -805,6 +841,12 @@ async function dispatch(
 
     case "replaceInNote":
       return executeReplaceInNote(toolInput as unknown as ReplaceInNoteInput);
+
+    case "rewriteNote":
+      return executeRewriteNote(toolInput as unknown as RewriteNoteInput);
+
+    case "restoreNoteVersion":
+      return executeRestoreNoteVersion(toolInput as unknown as RestoreNoteVersionInput);
 
     case "deleteBlocksInNote":
       return executeDeleteBlocksInNote(toolInput as unknown as DeleteBlocksInNoteInput);
@@ -892,6 +934,10 @@ async function dispatchUndo(toolName: string, undoData: unknown): Promise<void> 
       return undoInsertInNote(undoData as InsertInNoteUndoData);
     case "replaceInNote":
       return undoReplaceInNote(undoData as ReplaceInNoteUndoData);
+    case "rewriteNote":
+      return undoRewriteNote(undoData as RewriteNoteUndoData);
+    case "restoreNoteVersion":
+      return undoRestoreNoteVersion(undoData as RestoreNoteVersionUndoData);
     case "deleteBlocksInNote":
       return undoDeleteBlocksInNote(undoData as DeleteBlocksInNoteUndoData);
     case "createNote":

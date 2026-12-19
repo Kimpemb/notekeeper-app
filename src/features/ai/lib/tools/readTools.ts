@@ -25,7 +25,7 @@ import type { Note }                            from "@/types";
 import type { GoalStatusFilter }                from "@/features/goals/db/goalQueries";
 import type { LayerKey }                        from "@/features/calendar/db/calendarQueries";
 import { prosemirrorBodyToMarkdown }            from "@/lib/exporters/markdown";
-import { selectRecent, notePath, firstLine, timeAgo, dayLabel, type RecentRow } from "@/features/ai/lib/tools/recentNotes";
+import { selectRecent, notePath, firstLine, timeAgo, dayLabel, clampLimit, type RecentRow } from "@/features/ai/lib/tools/recentNotes";
 import {
   getOrCreateThoughtGraphForEpisode,
   getThoughtGraphsForNote,
@@ -261,7 +261,7 @@ async function noteToReadShape(note: Note) {
  * The model sometimes passes a shortened id copied from a source list ("5c9feb91…").
  * Returns the full id when the prefix matches exactly one note, else null.
  */
-async function resolveNoteIdPrefix(id: string): Promise<string | null> {
+export async function resolveNoteIdPrefix(id: string): Promise<string | null> {
   const prefix = id.replace(/[^0-9a-fA-F-]/g, "");
   if (prefix.length < 6 || prefix.length >= 36) return null;
   const { getDb } = await import("@/features/notes/db/client");
@@ -632,6 +632,113 @@ export async function executeGetRecentNotes(input: {
   }
 }
 
+// ─── Version history read tools ───────────────────────────────────────────────
+// Each saved version is the note's content as it stood BEFORE a later edit;
+// saved_at is when that content was last edited. Only the newest 50 are kept.
+
+const VERSION_TEXT_CAP = 60_000;
+
+async function findVisibleNote(id: string) {
+  let note = await getNoteById(id);
+  if (!note) {
+    const full = await resolveNoteIdPrefix(id);
+    if (full) note = await getNoteById(full);
+  }
+  return note && note.deleted_at === null ? note : null;
+}
+
+export async function executeListNoteVersions(input: {
+  note_id: string;
+  limit?:  number;
+}): Promise<ReadToolResult> {
+  try {
+    const note = await findVisibleNote(String(input.note_id ?? ""));
+    if (!note) return { success: false, error: `Note "${input.note_id}" not found.` };
+
+    const { getDb } = await import("@/features/notes/db/client");
+    const db = await getDb();
+    const limit = clampLimit(input.limit ?? 20);
+    const rows = await db.select<{ id: string; created_at: number; plaintext: string | null }[]>(
+      `SELECT id, created_at, plaintext FROM note_versions
+       WHERE note_id = $1 ORDER BY created_at DESC LIMIT $2`,
+      [note.id, limit],
+    );
+    const now = Date.now();
+    return {
+      success: true,
+      data: {
+        note_id:    note.id,
+        title:      note.title,
+        edited_ago: timeAgo(note.updated_at, now),
+        count:      rows.length,
+        note:
+          "Newest first. Each version is the content as it stood before a later edit; saved_at is when " +
+          "that content was last edited. Only the newest 50 versions are kept. " +
+          "Use getNoteVersion to read one and restoreNoteVersion to bring one back.",
+        versions: rows.map((v) => ({
+          version_id: v.id,
+          saved_at:   new Date(v.created_at).toISOString(),
+          saved_ago:  timeAgo(v.created_at, now),
+          saved_day:  dayLabel(v.created_at, now),
+          chars:      (v.plaintext ?? "").length,
+          first_line: firstLine(v.plaintext),
+        })),
+      },
+    };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export async function executeGetNoteVersion(input: {
+  note_id:    string;
+  version_id: string;
+}): Promise<ReadToolResult> {
+  try {
+    const note = await findVisibleNote(String(input.note_id ?? ""));
+    if (!note) return { success: false, error: `Note "${input.note_id}" not found.` };
+
+    const wanted = String(input.version_id ?? "").replace(/[^0-9a-fA-F]/g, "");
+    if (wanted.length < 6) {
+      return { success: false, error: "version_id missing or too short. Call listNoteVersions first." };
+    }
+    const { getDb } = await import("@/features/notes/db/client");
+    const db = await getDb();
+    const rows = await db.select<{ id: string; created_at: number; content: string; plaintext: string | null }[]>(
+      `SELECT id, created_at, content, plaintext FROM note_versions
+       WHERE note_id = $1 AND id LIKE $2 LIMIT 2`,
+      [note.id, wanted + "%"],
+    );
+    if (rows.length !== 1) {
+      return {
+        success: false,
+        error: rows.length === 0
+          ? `Version "${input.version_id}" not found for this note. Call listNoteVersions.`
+          : `Version id "${input.version_id}" is ambiguous. Pass more characters.`,
+      };
+    }
+    const v = rows[0];
+    const rendered = prosemirrorBodyToMarkdown(v.content ?? "");
+    const full     = rendered.trim() ? rendered : (v.plaintext ?? "");
+    const truncated = full.length > VERSION_TEXT_CAP;
+    const now = Date.now();
+    return {
+      success: true,
+      data: {
+        note_id:    note.id,
+        title:      note.title,
+        version_id: v.id,
+        saved_at:   new Date(v.created_at).toISOString(),
+        saved_ago:  timeAgo(v.created_at, now),
+        content:    truncated ? full.slice(0, VERSION_TEXT_CAP) : full,
+        truncated,
+      },
+    };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 // ─── Thought Graph read tools ─────────────────────────────────────────────────
 
 export async function executeGetThoughtGraph(input: {
@@ -716,6 +823,12 @@ export async function executeReadTool(
         toolInput as { limit?: number; sort?: string; parent_id?: string; since_days?: number }
       );
 
+    case "listNoteVersions":
+      return executeListNoteVersions(toolInput as { note_id: string; limit?: number });
+
+    case "getNoteVersion":
+      return executeGetNoteVersion(toolInput as { note_id: string; version_id: string });
+
     case "getThoughtGraph":
       return executeGetThoughtGraph(toolInput as { note_id: string });
 
@@ -767,6 +880,7 @@ Examples:
 - "am I busy tomorrow" (needs getCalendarEvents)
 - "what's on my calendar" (needs getCalendarEvents)
 - "what did I edit recently" / "open my 5 newest notes" (needs getRecentNotes)
+- "rewrite this note with proper headings" / "clean this note up" / "restore the earlier version" (whole-note rewrite or version history)
 - "do I have any gaps this afternoon" (needs getCalendarEvents)
 
 "chat" = everything else: questions, explanations, analysis, summarisation

@@ -1964,6 +1964,8 @@ import {
   executeGetGoals,
   executeGetFileTree,
   executeGetRecentNotes,
+  executeListNoteVersions,
+  executeGetNoteVersion,
   executeGetThoughtGraph,
   executeGetThoughtNodes,
   executeOpenNote,
@@ -2057,10 +2059,10 @@ BEHAVIOUR — these come first and apply to everything below:
 8. Use plain words. Never mention internal names (tool names, "recency index", "RAG", "excerpts") to the user.
 
 READ TOOLS — use freely, no confirmation needed:
-getNote, searchNotes, getCalendarEvents, getGoals, getCurrentNote, getFileTree, getRecentNotes, openNote
+getNote, searchNotes, getCalendarEvents, getGoals, getCurrentNote, getFileTree, getRecentNotes, listNoteVersions, getNoteVersion, openNote
 
 WRITE TOOLS — propose only, never assume execution:
-appendToNote, insertInNote, replaceInNote, createNote, moveNote,
+appendToNote, insertInNote, replaceInNote, rewriteNote, restoreNoteVersion, createNote, moveNote,
 createCalendarEvents, deleteCalendarEvent, updateCalendarEvent,
 updateGoal, createGoal, deleteGoal, linkNoteToEvent, linkNoteToGoal, unlinkNoteFromGoal,
 createThoughtNode, createThoughtEdge, updateThoughtNodeState
@@ -2099,6 +2101,8 @@ RULES:
   You MUST call updateGoal. You MUST call appendToNote. You MUST call createNote. etc. The ONLY way to make a change is to call a write tool. If you describe a change without calling a tool, nothing will happen. Never say "I've replaced X with Y" unless you called replaceInNote. Never say "I've added X" unless you called appendToNote or insertInNote.
 - This applies with equal force to createCalendarEvents: never say "Done!", "Created", or describe events as existing on the calendar unless you have already called createCalendarEvents in this exact turn or a prior turn and seen its result. If you determine you need to create multiple events (e.g. a "daily this week" request), you MUST actually call createCalendarEvents with the full events array — do not narrate the creation as if it happened.
 - If the user says a change didn't happen or was incomplete, call getNote to re-read the current state, then call the appropriate write tool again.
+- To rewrite, reformat, reorganise or clean up a WHOLE note, read it once (getCurrentNote or getNote), then call rewriteNote ONCE with the complete new body. Never split a rewrite into many replaceInNote/insertInNote calls: it floods the user's version history and makes undo hard. Do not ask permission to rewrite; the card and version history cover it. Keep every sub-page/dataview/blockref comment line from the read.
+- For 'what did this note look like before' or 'undo that', use listNoteVersions, getNoteVersion and restoreNoteVersion.
 - replaceInNote targets a node by block_id, not by content string. Always call getNote first and read the 'nodes' array to find the block_id of what you want to replace. Never guess or construct a block_id.
 - When the user confirms or approves in chat (e.g. "yes", "do it", "go ahead", "create it") AFTER YOU have already called a write tool in this conversation and a card is showing: do NOT call the write tool again — tell the user to click Apply on the card.
 - If you asked a question in plain text (e.g. flagging a conflict, asking which time slot, asking for clarification) WITHOUT calling a write tool, and the user then responds "yes" / "go ahead" / confirms: this is the user answering your question, not confirming a card. There is no card yet. You MUST now call the write tool — this is your first opportunity to propose the write. Never tell the user to click Apply when you have not yet called the write tool in this conversation.`;
@@ -2343,6 +2347,7 @@ const pendingWrite: PendingWrite = {
               content:      JSON.stringify({
                 executed: true,
                 insertedViaFallback: executed?.insertedViaFallback ?? false,
+                note: executed?.resultNote ?? undefined,
                 createdEvents: executed?.createdEvents ?? undefined,
                 // Surfaces the predicted id back to the model on confirm too —
                 // covers the case where the model wants to reference this node
@@ -2610,6 +2615,12 @@ async function executeReadTool(
       return executeGetRecentNotes(
         toolInput as { limit?: number; sort?: string; parent_id?: string; since_days?: number }
       );
+
+    case "listNoteVersions":
+      return executeListNoteVersions(toolInput as { note_id: string; limit?: number });
+
+    case "getNoteVersion":
+      return executeGetNoteVersion(toolInput as { note_id: string; version_id: string });
 
     case "getThoughtGraph":
       return executeGetThoughtGraph(toolInput as { note_id: string });
