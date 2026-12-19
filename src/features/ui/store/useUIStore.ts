@@ -2,6 +2,7 @@
 import { create } from "zustand";
 import { getSetting, setSetting } from "@/features/notes/db/queries";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
+import { DEFAULT_SORT_ORDER, type SortOrder } from "@/lib/noteSort";
 
 type Theme = "light" | "dark";
 type SaveStatus = "idle" | "saving" | "saved" | "error";
@@ -171,6 +172,9 @@ interface UIStore {
   collapseAll: () => void;
   collapseAllNodes: () => void;
   expandAllNodes: () => void;
+  /** The sidebar's sort order. Lives here so Copy Vault Tree can match what the sidebar shows. */
+  sidebarSortOrder: SortOrder;
+  setSidebarSortOrder: (order: SortOrder) => void;
 
   // ─── Sidebar search focus ─────────────────────────────────────────────────
   focusSidebarSearch: (() => void) | null;
@@ -483,6 +487,8 @@ export const useUIStore = create<UIStore>((set, get) => {
     collapseNode: (id) => set((s) => { const next = new Set(s.expandedNodes); next.delete(id); return { expandedNodes: next }; }),
     collapseAll: () => set({ expandedNodes: new Set() }),
     collapseAllNodes: () => set({ expandedNodes: new Set() }),
+    sidebarSortOrder: DEFAULT_SORT_ORDER,
+    setSidebarSortOrder: (order) => set({ sidebarSortOrder: order }),
     expandAllNodes: () => {
       const { notes } = useNoteStore.getState();
       const parentIds = notes

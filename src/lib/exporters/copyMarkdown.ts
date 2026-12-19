@@ -7,7 +7,8 @@
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useUIStore } from "@/features/ui/store/useUIStore";
 import { prosemirrorToMarkdown } from "@/lib/exporters/markdown";
-import { buildSubPageTree, countDescendants, subPageTreeToMarkdown } from "@/lib/exporters/subPageTree";
+import { buildSubPageTree, buildVaultTree, countDescendants, subPageTreeToMarkdown } from "@/lib/exporters/subPageTree";
+import { compareBySortOrder } from "@/lib/noteSort";
 import { flashNotice } from "@/lib/flashNotice";
 
 async function writeClipboard(text: string, okMessage: string): Promise<boolean> {
@@ -53,4 +54,24 @@ export async function copySubPageTree(noteId?: string): Promise<boolean> {
     return false;
   }
   return writeClipboard(subPageTreeToMarkdown(tree), "Sub-page tree copied");
+}
+
+/**
+ * Every note in the vault as a file-style tree, in the order the sidebar shows it (pinned
+ * first, then the sidebar's sort). Notepads and trashed notes are left out.
+ */
+export async function copyVaultTree(): Promise<boolean> {
+  const { notes, pinnedIds } = useNoteStore.getState();
+  const { sidebarSortOrder } = useUIStore.getState();
+  const { root, count } = buildVaultTree(notes, {
+    compare: compareBySortOrder(sidebarSortOrder),
+    exclude: (n) => n.source_type === "notepad",
+    pinnedIds,
+  });
+  if (count === 0) {
+    flashNotice("No notes to copy");
+    return false;
+  }
+  const label = `${count.toLocaleString("en-US")} ${count === 1 ? "note" : "notes"}`;
+  return writeClipboard(subPageTreeToMarkdown(root), `Vault tree copied (${label})`);
 }

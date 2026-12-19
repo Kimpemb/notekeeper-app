@@ -4,13 +4,7 @@ import { useUIStore } from "@/features/ui/store/useUIStore";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { NoteTree } from "./NoteTree";
 
-type SortOrder = 
-  | "alpha-asc" 
-  | "alpha-desc" 
-  | "modified-desc" 
-  | "modified-asc" 
-  | "created-desc" 
-  | "created-asc";
+import type { SortOrder } from "@/lib/noteSort";
 
 const SORT_LABELS: Record<SortOrder, string> = {
   "alpha-asc":     "File name (A to Z)",
@@ -43,7 +37,8 @@ export function NotesPanel() {
   const expandAllNodes     = useUIStore((s) => s.expandAllNodes);
   const expandedNodes      = useUIStore((s) => s.expandedNodes);
 
-  const [sortOrder, setSortOrder] = useState<SortOrder>("modified-desc");
+  const sortOrder    = useUIStore((s) => s.sidebarSortOrder);
+  const setSortOrder = useUIStore((s) => s.setSidebarSortOrder);
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
 
   const allExpanded = expandedNodes.size > 0;

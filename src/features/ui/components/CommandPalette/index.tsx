@@ -8,7 +8,7 @@ import { useFollowStore } from "@/features/sharing/store/useFollowStore";
 import { pickFollowRoot } from "@/features/sharing/lib/followView";
 import type { Note } from "@/types";
 import { toggleSubPageTree } from "@/features/editor/components/Editor/outlineMode";
-import { copyNoteAsMarkdown, copySubPageTree } from "@/lib/exporters/copyMarkdown";
+import { copyNoteAsMarkdown, copySubPageTree, copyVaultTree } from "@/lib/exporters/copyMarkdown";
 
 // ── Breadcrumb builder ────────────────────────────────────────────────────────
 function buildBreadcrumb(noteId: string, notes: Note[]): string {
@@ -426,6 +426,10 @@ const replacePane2Tab = useUIStore((s) => s.replacePane2Tab);
     {
       kind: "action", id: "copy-subpage-tree", label: "Copy Sub-page Tree as Markdown", hint: "",
       action: async () => { closePalette(); await copySubPageTree(); },
+    },
+    {
+      kind: "action", id: "copy-vault-tree", label: "Copy Vault Tree as Markdown", hint: "",
+      action: async () => { closePalette(); await copyVaultTree(); },
     },
     {
       kind: "action", id: "toggle-file-tree", label: "Toggle File Tree", hint: "",
