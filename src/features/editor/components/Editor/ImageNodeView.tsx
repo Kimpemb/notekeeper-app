@@ -4,9 +4,11 @@ import { NodeViewWrapper } from "@tiptap/react";
 import type { NodeViewProps } from "@tiptap/react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { NodeViewErrorBoundary } from "./NodeViewErrorBoundary";
+import { isDirectImageSrc } from "./imageSrc";
 
 function safeConvertFileSrc(src: string): string {
   try {
+    if (src && isDirectImageSrc(src)) return src; // web images load as they are
     return src ? convertFileSrc(src) : "";
   } catch {
     return "";
