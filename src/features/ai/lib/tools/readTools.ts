@@ -263,7 +263,21 @@ export async function executeGetNote(input: {
   try {
     // ID takes precedence
     if (input.id) {
-      const note = await getNoteById(input.id);
+      let note = await getNoteById(input.id);
+      if (!note) {
+        // The model sometimes passes a shortened id copied from a source list ("5c9feb91…").
+        // Accept it when it matches exactly one note.
+        const prefix = input.id.replace(/[^0-9a-fA-F-]/g, "");
+        if (prefix.length >= 6 && prefix.length < 36) {
+          const { getDb } = await import("@/features/notes/db/client");
+          const db = await getDb();
+          const rows = await db.select<{ id: string }[]>(
+            `SELECT id FROM notes WHERE id LIKE $1 AND deleted_at IS NULL LIMIT 2`,
+            [prefix + "%"],
+          );
+          if (rows.length === 1) note = await getNoteById(rows[0].id);
+        }
+      }
       if (!note || note.deleted_at !== null) {
         return { success: false, error: `Note with id "${input.id}" not found.` };
       }

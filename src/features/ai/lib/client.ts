@@ -366,6 +366,9 @@ function normaliseError(err: unknown, provider: string, model: string): AICallEr
       `${provider} is overloaded. Retrying...`);
   }
 
+  // Unrecognised error (often a plain bug such as a TypeError): the chat only shows its message,
+  // so log the original with its stack to make the cause findable.
+  console.error("[ai] unexpected error (full details):", err);
   const message = err instanceof Error ? err.message : String(err);
   return new AICallError("UNKNOWN", provider, model, message);
 }

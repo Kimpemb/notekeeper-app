@@ -2135,6 +2135,7 @@ const systemPrompt = `Today is ${weekday}, ${localDate}, current local time ${lo
   // when the model spreads its writes across multiple response turns
   // instead of emitting them all in a single tool_use batch.
   const batchId = crypto.randomUUID();
+  let hitIterationCap = false;
 
   try {
     while (iterations < MAX_TOOL_ITERATIONS) {
@@ -2185,9 +2186,15 @@ console.log("[toolLoop] tool_use blocks found:", response.content.filter((b) => 
 
       for (const block of response.content) {
         if (block.type === "text" && block.text) {
-          streaming.onChunk(block.text);
+          // Text written after a tool call must not run into the text before it
+          // ("...for it.Two notes cover it"), so start a new paragraph.
+          const chunk =
+            assembledResponseText && !/\s$/.test(assembledResponseText) && !/^\s/.test(block.text)
+              ? "\n\n" + block.text
+              : block.text;
+          streaming.onChunk(chunk);
           streaming.onStatus?.(null);
-          assembledResponseText += block.text;
+          assembledResponseText += chunk;
         }
 
         if (block.type === "tool_use" && block.name && block.input !== undefined) {
@@ -2358,10 +2365,17 @@ const pendingWrite: PendingWrite = {
       if (!hasToolCall) {
         break;
       }
+      if (iterations >= MAX_TOOL_ITERATIONS) hitIterationCap = true;
     }
 
-    if (iterations >= MAX_TOOL_ITERATIONS) {
+    if (hitIterationCap) {
       console.warn("[streamChatWithTools] hit max iterations — breaking tool loop");
+      // Without this the reply just stops after the last "Let me check..." line.
+      const notice =
+        `\n\nI stopped after ${MAX_TOOL_ITERATIONS} lookups without finishing. ` +
+        `Say "continue", or give me the exact note name or path.`;
+      streaming.onChunk(notice);
+      assembledResponseText += notice;
     }
 
     streaming.onDone?.();
