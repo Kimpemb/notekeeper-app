@@ -19,6 +19,7 @@ import { BackupsView } from "@/features/sync/components/BackupsView";
 import { CopyDiagnosticsButton } from "@/features/sync/components/CopyDiagnosticsButton";
 import { HandleSection } from "@/features/sharing/components/HandleSection";
 import { TeamsSection } from "@/features/sharing/components/TeamsSection";
+import { ShareEmailSection } from "@/features/sharing/components/ShareEmailSection";
 import { ErrorDetails } from "@/features/sync/components/ErrorDetails";
 import { AuthForm } from "@/features/sync/components/AuthForm";
 import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, SyncIcons, SyncRow, scrollPaneToTop } from "@/features/sync/components/SyncRow";
@@ -168,6 +169,8 @@ export function SignInPanel() {
         <div className="mt-3">
           <HandleSection />
         </div>
+
+        <ShareEmailSection />
 
         <TeamsSection />
 
