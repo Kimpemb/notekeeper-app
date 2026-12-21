@@ -16,40 +16,82 @@ interface PmMark {
 }
 
 // ─── Inline marks ─────────────────────────────────────────────────────────────
+//
+// Marks are applied to RUNS of adjacent text nodes, not to each node alone.
+// Wrapping every node separately turns two neighbouring italic nodes into
+// `_a__b_`, and a markdown parser cannot read `__` there as "close, then
+// open": it keeps the underscores as literal text. (This happened with an
+// italic link followed by an italic full stop.) Grouping on the outermost
+// shared mark gives `_a b_` instead.
 
-function applyMarks(text: string, marks: PmMark[] = []): string {
-  let result = text;
+/** Marks this exporter writes, outermost first. Other marks (textStyle, ...) are ignored. */
+const MARK_ORDER = ["strike", "italic", "bold", "link", "code"] as const;
+
+type InlineItem =
+  | { kind: "raw"; value: string }
+  | { kind: "text"; text: string; keys: string[] };
+
+/** Mark keys for a text node, outermost first. Links are keyed by href. */
+function markKeys(marks: PmMark[] = []): string[] {
+  const keys = new Map<number, string>();
   for (const mark of marks) {
-    switch (mark.type) {
-      case "bold":      result = `**${result}**`; break;
-      case "italic":    result = `_${result}_`;   break;
-      case "strike":    result = `~~${result}~~`; break;
-      case "code":      result = `\`${result}\``; break;
-      case "link": {
-        const href = mark.attrs?.href ?? "";
-        result = `[${result}](${href})`;
-        break;
-      }
-    }
+    const order = MARK_ORDER.indexOf(mark.type as (typeof MARK_ORDER)[number]);
+    if (order === -1) continue;
+    keys.set(order, mark.type === "link" ? `link:${String(mark.attrs?.href ?? "")}` : mark.type);
   }
-  return result;
+  return [...keys.entries()].sort((a, b) => a[0] - b[0]).map(([, key]) => key);
+}
+
+/** Wrap an already-rendered run in one mark. */
+function wrapMark(key: string, inner: string): string {
+  if (key.startsWith("link:")) return `[${inner}](${key.slice(5)})`;
+  if (key === "code") return `\`${inner}\``;
+  const delim = key === "bold" ? "**" : key === "strike" ? "~~" : "_";
+  // `**bold **text` is not bold in markdown: the delimiter must touch the
+  // words. Move edge whitespace outside, and skip whitespace-only runs.
+  const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(inner);
+  if (!m || !m[2]) return inner;
+  return `${m[1]}${delim}${m[2]}${delim}${m[3]}`;
+}
+
+function renderItems(items: InlineItem[]): string {
+  let out = "";
+  let i = 0;
+  while (i < items.length) {
+    const item = items[i];
+    if (item.kind === "raw") { out += item.value; i++; continue; }
+    if (item.keys.length === 0) { out += item.text; i++; continue; }
+
+    // Gather the run of adjacent text nodes that share the outermost mark.
+    const key = item.keys[0];
+    const group: InlineItem[] = [];
+    while (i < items.length) {
+      const next = items[i];
+      if (next.kind !== "text" || next.keys[0] !== key) break;
+      group.push({ kind: "text", text: next.text, keys: next.keys.slice(1) });
+      i++;
+    }
+    out += wrapMark(key, renderItems(group));
+  }
+  return out;
 }
 
 // ─── Inline content ───────────────────────────────────────────────────────────
 
 function inlineContent(nodes: PmNode[] = []): string {
-  return nodes.map((node) => {
-    if (node.type === "text") return applyMarks(node.text ?? "", node.marks);
-    if (node.type === "hardBreak") return "  \n";
-    if (node.type === "noteLink") return `[[${node.attrs?.label ?? node.attrs?.id ?? ""}]]`;
-    if (node.type === "image") return `![${node.attrs?.alt ?? ""}](${node.attrs?.src ?? ""})`;
-    return inlineContent(node.content);
-  }).join("");
+  const items: InlineItem[] = nodes.map((node): InlineItem => {
+    if (node.type === "text")      return { kind: "text", text: node.text ?? "", keys: markKeys(node.marks) };
+    if (node.type === "hardBreak") return { kind: "raw", value: "  \n" };
+    if (node.type === "noteLink")  return { kind: "raw", value: `[[${node.attrs?.label ?? node.attrs?.id ?? ""}]]` };
+    if (node.type === "image")     return { kind: "raw", value: `![${node.attrs?.alt ?? ""}](${node.attrs?.src ?? ""})` };
+    return { kind: "raw", value: inlineContent(node.content) };
+  });
+  return renderItems(items);
 }
 
 // ─── Block nodes ──────────────────────────────────────────────────────────────
 
-function convertNode(node: PmNode, indent = 0, listIndex = 0): string {
+function convertNode(node: PmNode, indent = 0, listIndex = 0, separate = false): string {
   const pad = "  ".repeat(indent);
 
   switch (node.type) {
@@ -114,7 +156,7 @@ function convertNode(node: PmNode, indent = 0, listIndex = 0): string {
     }
 
     case "blockquote": {
-      const inner = convertNodes(node.content ?? []);
+      const inner = convertNodes(node.content ?? [], 0, separate);
       return inner.split("\n").map((l) => l ? `> ${l}` : ">").join("\n") + "\n";
     }
 
@@ -137,7 +179,7 @@ function convertNode(node: PmNode, indent = 0, listIndex = 0): string {
     case "callout": {
       const type = (node.attrs?.type as string) ?? "info";
       const prefix = { info: "ℹ️", warning: "⚠️", tip: "💡", danger: "🚨" }[type] ?? "ℹ️";
-      const inner = convertNodes(node.content ?? []);
+      const inner = convertNodes(node.content ?? [], 0, separate);
       const lines = inner.trim().split("\n").map((l) => `> ${l}`).join("\n");
       return `> ${prefix}\n${lines}\n`;
     }
@@ -148,7 +190,7 @@ function convertNode(node: PmNode, indent = 0, listIndex = 0): string {
       const inlineNodes = (node.content ?? []).filter((n) => n.type !== "toggleBody");
       const body        = node.content?.find((n) => n.type === "toggleBody");
       const title       = inlineContent(inlineNodes);
-      const inner       = body ? convertNodes(body.content ?? []) : "";
+      const inner       = body ? convertNodes(body.content ?? [], 0, separate) : "";
       const bodyLines   = inner.trim().split("\n").map((l) => `  ${l}`).join("\n");
       return `<details>\n<summary>${title}</summary>\n\n${bodyLines}\n\n</details>\n`;
     }
@@ -178,12 +220,23 @@ function convertNode(node: PmNode, indent = 0, listIndex = 0): string {
     }
 
     default:
-      return convertNodes(node.content ?? [], indent);
+      return convertNodes(node.content ?? [], indent, separate);
   }
 }
 
-function convertNodes(nodes: PmNode[], indent = 0): string {
-  return nodes.map((n) => convertNode(n, indent)).join("");
+/**
+ * `separate` puts a blank line between blocks. Without it, two paragraphs come
+ * out as `a\nb\n`, which a markdown parser reads back as ONE paragraph. Empty
+ * paragraphs are dropped when separating, since markdown cannot represent them
+ * and their only effect was extra blank lines.
+ */
+function convertNodes(nodes: PmNode[], indent = 0, separate = false): string {
+  const parts = nodes.map((n) => convertNode(n, indent, 0, separate));
+  if (!separate) return parts.join("");
+  return parts
+    .filter((p) => p.trim() !== "")
+    .map((p) => (p.endsWith("\n") ? p : p + "\n"))
+    .join("\n");
 }
 
 // ─── Table ────────────────────────────────────────────────────────────────────
@@ -220,7 +273,7 @@ export function prosemirrorBodyToMarkdown(contentJson: string): string {
   } catch {
     return "";
   }
-  return convertNodes(doc.content ?? []);
+  return convertNodes(doc.content ?? [], 0, true);
 }
 
 // ─── Public API ───────────────────────────────────────────────────────────────
