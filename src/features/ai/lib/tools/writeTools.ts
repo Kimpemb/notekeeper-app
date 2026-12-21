@@ -70,6 +70,7 @@ import {
 } from "@/features/graph/db/thoughtGraphQueries";
 import { resolveActiveThoughtGraphId, resolveNoteIdPrefix } from "./readTools";
 import { assembleRewrite } from "./rewriteNote";
+import { fingerprintDoc, compareFingerprints } from "./noteFidelity";
 // ─── Block-ID backfill for tool-generated nodes ──────────────────────────────
 //
 // Write-tool operations never pass through a mounted TipTap editor, so the
@@ -542,11 +543,17 @@ export async function executeRewriteNote(
       notes.push(`${repairedImages} image path(s) were restored to the original files.`);
     }
 
+    const fidelity = compareFingerprints(fingerprintDoc(doc), fingerprintDoc(newDoc));
+    notes.push(`Fidelity check (before to after): ${fidelity.summary}.`);
+    if (fidelity.warnings.length > 0) {
+      notes.push(`WARNING: ${fidelity.warnings.join(" ")} Tell the user this, and offer to restore the previous version if it was not intended.`);
+    }
+
     return {
       success:    true,
       noteId:     note.id,
       noteTitle:  note.title,
-      resultNote: notes.length ? notes.join(" ") : undefined,
+      resultNote: notes.join(" "),
       undoData:   { noteId: note.id, originalContent, originalPlaintext } satisfies RewriteNoteUndoData,
     };
   } catch (err) {
