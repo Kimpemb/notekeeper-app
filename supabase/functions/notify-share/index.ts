@@ -17,6 +17,10 @@ Deno.serve(async (req) => {
   const { data, error } = await db.rpc("claim_share_notifications");
   if (error) return new Response("claim failed", { status: 500 });
 
+  // Resend remembers idempotency keys for 24 hours across the whole account, so the key
+  // includes this project's host: local and live both number their rows from 1.
+  const host = new URL(Deno.env.get("SUPABASE_URL")!).hostname;
+
   let sent = 0;
   for (const row of data ?? []) {
     const res = await fetch("https://api.resend.com/emails", {
@@ -24,7 +28,7 @@ Deno.serve(async (req) => {
       headers: {
         Authorization: `Bearer ${Deno.env.get("RESEND_API_KEY")}`,
         "Content-Type": "application/json",
-        "Idempotency-Key": `share-notification-${row.id}`,
+        "Idempotency-Key": `share-notification-${host}-${row.id}`,
       },
       body: JSON.stringify({
         from: "Idemora <no-reply@idemora.com>",
@@ -37,7 +41,8 @@ Deno.serve(async (req) => {
       sent++;
     } else {
       // no address or key in logs; the row is retried on a later ping
-      console.error(`resend rejected notification ${row.id}: ${res.status}`);
+      const reason = await res.json().then((j) => j?.name, () => "unreadable");
+      console.error(`resend rejected notification ${row.id}: ${res.status} ${reason}`);
     }
     // Resend allows 10 requests a second
     await new Promise((r) => setTimeout(r, 150));
