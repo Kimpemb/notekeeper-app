@@ -66,7 +66,17 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: 'Idemora v__VERSION__'
           releaseBody: |
-            ## What's new in v2.5.0
+            ## What's new in v2.6.0
+
+            **New**
+            - Email when a note is shared with you: you now get an email when someone shares a note with you, attaches one to a team you are in, or adds you to a team that already has notes
+            - New setting in Settings > Sync, "Email me about shared notes", to turn these emails off
+
+            **Known issues**
+            - Sharing a large set of notes can still take a while
+            - Sharing emails are not sent for notes that were shared before this version
+
+            **In v2.5.0**
 
             **New**
             - Notes remember where you left off. Reopen a note, even after restarting the app, and it opens already scrolled to your last position. PDFs reopen on the page you were reading
