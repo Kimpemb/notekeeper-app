@@ -1,0 +1,1 @@
+select status_code, content, error_msg from net._http_response order by id desc limit 5;

@@ -86,3 +86,28 @@ export function isEmptyDiff(d: MirrorDiff): boolean {
     d.deleteBlocks.length === 0
   );
 }
+
+export interface BlockDeleteBatch {
+  copy_note_id: string;
+  source_block_ids: string[];
+}
+
+/**
+ * Groups block-row deletions into one batch per copy note, at most `size` blocks each, so the
+ * app sends a few requests instead of one per block.
+ */
+export function batchBlockDeletes(blocks: readonly BlockKey[], size: number): BlockDeleteBatch[] {
+  const byNote = new Map<string, string[]>();
+  for (const b of blocks) {
+    const ids = byNote.get(b.copy_note_id);
+    if (ids) ids.push(b.source_block_id);
+    else byNote.set(b.copy_note_id, [b.source_block_id]);
+  }
+  const out: BlockDeleteBatch[] = [];
+  for (const [copy_note_id, ids] of byNote) {
+    for (let i = 0; i < ids.length; i += size) {
+      out.push({ copy_note_id, source_block_ids: ids.slice(i, i + size) });
+    }
+  }
+  return out;
+}

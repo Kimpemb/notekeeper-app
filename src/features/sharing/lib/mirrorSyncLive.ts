@@ -12,6 +12,7 @@
 import { getDb } from "@/features/notes/db/client";
 import { supabase } from "@/features/sync/db/supabaseClient";
 import {
+  batchBlockDeletes,
   diffMirror,
   isEmptyDiff,
   type BlockRowT,
@@ -24,6 +25,9 @@ import { useCopyIdStore } from "@/features/sharing/store/useCopyIdStore";
 
 const PAGE = 1000;
 const ID_CHUNK = 100;
+// Block rows removed per request, and how many such requests run together.
+const DELETE_BLOCKS_PER_REQUEST = 50;
+const DELETE_CONCURRENCY = 4;
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
@@ -158,14 +162,24 @@ export async function pushMirror(rootCopyId: string): Promise<MirrorPushSummary>
   }
 
   // Deletions last, so an interrupted run never leaves the hosted side with less than before.
-  for (const b of d.deleteBlocks) {
-    const { error } = await supabase
-      .from("publish_block_map")
-      .delete()
-      .eq("copy_note_id", b.copy_note_id)
-      .eq("source_block_id", b.source_block_id);
-    if (error) fail("delete of publish_block_map", error);
-  }
+  // One request per group of blocks (not one per block): hundreds of single deletes took
+  // tens of seconds, because each is a full round trip to the server.
+  const deleteBatches = batchBlockDeletes(d.deleteBlocks, DELETE_BLOCKS_PER_REQUEST);
+  let nextBatch = 0;
+  const deleteWorker = async () => {
+    while (nextBatch < deleteBatches.length) {
+      const batch = deleteBatches[nextBatch++];
+      const { error } = await supabase
+        .from("publish_block_map")
+        .delete()
+        .eq("copy_note_id", batch.copy_note_id)
+        .in("source_block_id", batch.source_block_ids);
+      if (error) fail("delete of publish_block_map", error);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(DELETE_CONCURRENCY, deleteBatches.length) }, deleteWorker)
+  );
   for (const part of chunks(d.deleteLinkIds, ID_CHUNK)) {
     const { error } = await supabase.from("publish_links").delete().in("copy_note_id", part);
     if (error) fail("delete of publish_links", error);

@@ -1,6 +1,6 @@
 // src/features/sharing/lib/mirrorDiff.test.ts
 import { describe, expect, it } from "vitest";
-import { diffMirror, isEmptyDiff, type LinkRow, type MirrorSide } from "@/features/sharing/lib/mirrorDiff";
+import { batchBlockDeletes, diffMirror, isEmptyDiff, type LinkRow, type MirrorSide } from "@/features/sharing/lib/mirrorDiff";
 
 const link = (id: string, src = "s-" + id, rev = 1): LinkRow => ({
   copy_note_id: id,
@@ -64,5 +64,31 @@ describe("diffMirror", () => {
 
   it("does nothing about a share row when there is no local share", () => {
     expect(diffMirror(side({ share: null }), side()).upsertShare).toBe(false);
+  });
+});
+
+describe("batchBlockDeletes", () => {
+  it("groups by copy note and splits at the size limit", () => {
+    const blocks = [
+      { copy_note_id: "A", source_block_id: "1" },
+      { copy_note_id: "B", source_block_id: "9" },
+      { copy_note_id: "A", source_block_id: "2" },
+      { copy_note_id: "A", source_block_id: "3" },
+    ];
+    expect(batchBlockDeletes(blocks, 2)).toEqual([
+      { copy_note_id: "A", source_block_ids: ["1", "2"] },
+      { copy_note_id: "A", source_block_ids: ["3"] },
+      { copy_note_id: "B", source_block_ids: ["9"] },
+    ]);
+  });
+
+  it("returns nothing for nothing", () => {
+    expect(batchBlockDeletes([], 50)).toEqual([]);
+  });
+
+  it("covers every block exactly once", () => {
+    const blocks = Array.from({ length: 237 }, (_, i) => ({ copy_note_id: `n${i % 3}`, source_block_id: `b${i}` }));
+    const got = batchBlockDeletes(blocks, 50).flatMap((b) => b.source_block_ids.map((id) => `${b.copy_note_id}/${id}`));
+    expect(got.sort()).toEqual(blocks.map((b) => `${b.copy_note_id}/${b.source_block_id}`).sort());
   });
 });

@@ -33,7 +33,7 @@ Deno.serve(async (req) => {
       body: JSON.stringify({
         from: "Idemora <no-reply@idemora.com>",
         to: [row.email],
-        ...shareEmail(row.actor_name, row.note_title),
+        ...shareEmail(row.actor_name, row.note_title, row.kind),
       }),
     });
     if (res.ok) {

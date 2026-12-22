@@ -49,19 +49,25 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const PUSH_CONCURRENCY = 5;
 const PARENT_CHUNK = 400;
 
-async function loadParents(ids: readonly string[]): Promise<Map<string, string | null>> {
+async function loadShape(
+  ids: readonly string[]
+): Promise<{ parents: Map<string, string | null>; sizes: Map<string, number> }> {
   const db = await getDb();
-  const out = new Map<string, string | null>();
+  const parents = new Map<string, string | null>();
+  const sizes = new Map<string, number>();
   for (let i = 0; i < ids.length; i += PARENT_CHUNK) {
     const part = ids.slice(i, i + PARENT_CHUNK);
     const marks = part.map((_, k) => `$${k + 1}`).join(",");
-    const rows = await db.select<{ id: string; parent_id: string | null }[]>(
-      `SELECT id, parent_id FROM notes WHERE id IN (${marks})`,
+    const rows = await db.select<{ id: string; parent_id: string | null; size: number }[]>(
+      `SELECT id, parent_id, length(content) AS size FROM notes WHERE id IN (${marks})`,
       part
     );
-    for (const r of rows) out.set(r.id, r.parent_id);
+    for (const r of rows) {
+      parents.set(r.id, r.parent_id);
+      sizes.set(r.id, r.size ?? 0);
+    }
   }
-  return out;
+  return { parents, sizes };
 }
 
 export async function publishAndShare(
@@ -81,11 +87,19 @@ export async function publishAndShare(
   const t2 = Date.now();
 
   const pushIds = [...published.pushOrder, ...published.orphans.trashed];
+  const shape = await loadShape(pushIds);
+  const perNote: { id: string; ms: number }[] = [];
+  const tPush = Date.now();
   const run = await pushInLevels(
     pushIds,
-    await loadParents(pushIds),
+    shape.parents,
     PUSH_CONCURRENCY,
-    (id) => pushToHostedSync(id),
+    async (id) => {
+      const t = Date.now();
+      const status = await pushToHostedSync(id);
+      perNote.push({ id, ms: Date.now() - t });
+      return status;
+    },
     sleep
   );
   const t3 = Date.now();
@@ -113,8 +127,13 @@ export async function publishAndShare(
     console.warn("[publish] mirror sync failed:", mirrorError);
   }
 
+  const slowest = [...perNote]
+    .sort((a, b) => b.ms - a.ms)
+    .slice(0, 5)
+    .map((n) => `${n.id.slice(0, 6)} ${n.ms}ms ${Math.round((shape.sizes.get(n.id) ?? 0) / 1024)}KB`);
+  const totalKb = Math.round([...shape.sizes.values()].reduce((a, b) => a + b, 0) / 1024);
   console.info(
-    `[publish] ${pushIds.length} notes: flush ${t1 - t0}ms, write copies ${t2 - t1}ms, push ${t3 - t2}ms, share rpc ${t4 - t3}ms, mirror ${Date.now() - t4}ms`
+    `[publish] ${pushIds.length} notes, ${totalKb}KB | flush ${t1 - t0}ms, write copies ${t2 - t1}ms, load ${tPush - t2}ms, push ${t3 - tPush}ms, share rpc ${t4 - t3}ms, mirror ${Date.now() - t4}ms | slowest: ${slowest.join("; ")}`
   );
 
   const r = (data ?? {}) as { notes?: number; grants_added?: number; grants_total?: number };
