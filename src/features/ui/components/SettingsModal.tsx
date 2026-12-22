@@ -69,6 +69,10 @@ export interface AppSettings {
 
   // "Forgotten note" banner. Off by default; while off, nothing runs.
   forgottenNotesEnabled: boolean;
+
+  // AI chat applies note edits straight away (undo and version history stay available).
+  // Off = every edit waits on a confirmation card.
+  autoApplyNoteEdits: boolean;
 }
 
 
@@ -94,6 +98,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
   deadlineBarVigor: "normal",
   forgottenNotesEnabled: false,
+  autoApplyNoteEdits: true,
 };
 
 export async function loadAppSettings(): Promise<AppSettings> {
@@ -532,6 +537,8 @@ function KeyChip({ children }: { children: React.ReactNode }) {
 // ─── AI section ───────────────────────────────────────────────────────────────
 
 function AISection() {
+  const autoApplyNoteEdits = useAppSettings((s) => s.settings.autoApplyNoteEdits);
+  const updateSetting     = useAppSettings((s) => s.updateSetting);
   const enabled        = useAIStore((s) => s.enabled);
   const setEnabled     = useAIStore((s) => s.setEnabled);
   const hasAnyValidKey = useAIStore((s) => s.hasAnyValidKey);
@@ -575,6 +582,14 @@ function AISection() {
           onChange={(v) => setEnabled(v)}
           disabled={!hasAnyValidKey()}
         />
+      </Row>
+
+      <SectionTitle>Edits</SectionTitle>
+      <Row
+        label="Apply note edits straight away"
+        description="The AI edits a note without asking first. You can undo it, and the previous version stays in version history. Deletes, calendar and goal changes still ask."
+      >
+        <Toggle checked={autoApplyNoteEdits} onChange={(v) => updateSetting("autoApplyNoteEdits", v)} />
       </Row>
 
       <div className="mt-4 p-3 rounded-lg bg-idemora-bg-primary border border-idemora-border">

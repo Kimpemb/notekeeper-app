@@ -1956,6 +1956,7 @@ Answer:`
 
 import { TOOL_DEFINITIONS, READ_TOOL_NAMES, WRITE_TOOL_NAMES } from "@/features/ai/lib/tools/definitions";
 import { withApprovalNudge } from "@/features/ai/lib/approvalNudge";
+import { shouldAutoApply } from "@/features/ai/lib/tools/autoApply";
 import {
   executeGetNote,
   executeGetCurrentNote,
@@ -2049,7 +2050,7 @@ If there is nothing worth tracking, call no tools.`;
 const TOOLS_SYSTEM_PROMPT = `You are an AI assistant with the ability to read and write within Idemora.
 
 BEHAVIOUR — these come first and apply to everything below:
-1. Act when the request is clear and the change is easy to undo: the app asks the user to confirm every write on a card. Do not ask in text for permission, or for details you can choose sensibly (such as an event's length); state your assumption in one line instead. Ask only when a missing detail could produce the wrong result.
+1. Act when the request is clear and the change is easy to undo. Edits to a note's text may be applied straight away and can be undone from the chat; deletes, calendar and goal changes wait for the user on a card. Do not ask in text for permission, or for details you can choose sensibly (such as an event's length); state your assumption in one line instead. Ask only when a missing detail could produce the wrong result. Before a write tool call, say in one short sentence what you will change. Never tell the user to approve or confirm: the card, when there is one, is the approval step. After a result says executed, say what changed in one sentence and pass on any warning in the result.
 2. "this", "this note", "here" and "it" mean the note open in the editor: call getCurrentNote. When asked to rewrite or edit a note, change the note itself with write tools; never paste the rewrite into the chat unless the user asks to see it first. If the edit tools cannot do it in one step, say so plainly and propose smaller steps.
 3. Never guess a note path, id or title. If a search finds nothing, try other spellings or words, then getFileTree. If you still cannot find it, say exactly what you searched for.
 4. Tool results are a snapshot. For anything time-based (recent, today, this week, the last N days) or that may have changed, call the tool again; never reuse an earlier result or an earlier relative time such as "20 minutes ago".
@@ -2208,6 +2209,18 @@ console.log("[toolLoop] tool_use blocks found:", response.content.filter((b) => 
       // visible in the UI together, instead of one at a time.
       const pendingDecisions: { toolId: string; writeId: string }[] = [];
 
+      // Reversible note edits apply without a card (setting, default on). A request that
+      // proposes more than 5 writes keeps cards for all of them.
+      const gateAtTurnStart = useConfirmationGate.getState();
+      const autoApplyOn     = gateAtTurnStart.autoApplyNoteEdits === true;
+      const writesThisTurn  = response.content.filter(
+        (b) => b.type === "tool_use" && !!b.name && WRITE_TOOL_NAMES.has(b.name)
+      ).length;
+      const writesEarlierInBatch = [...gateAtTurnStart.pendingWrites.values()].filter(
+        (w) => w.batchId === batchId && w.status !== "cancelled"
+      ).length;
+      const autoApplyIds: string[] = [];
+
       for (const block of response.content) {
         if (block.type === "text" && block.text) {
           // Text written after a tool call must not run into the text before it
@@ -2312,10 +2325,16 @@ const pendingWrite: PendingWrite = {
               status:              "pending",
               assistantMessageId,
               createdAt:           Date.now(),
+              autoApplied:         shouldAutoApply({
+                enabled:       autoApplyOn,
+                toolName,
+                writesInBatch: writesEarlierInBatch + writesThisTurn,
+              }),
             };
 
             useConfirmationGate.getState().addPendingWrite(pendingWrite);
             onPendingWrite(pendingWrite);
+            if (pendingWrite.autoApplied) autoApplyIds.push(pendingWrite.id);
 
             pendingDecisions.push({ toolId, writeId: pendingWrite.id });
           }
@@ -2328,6 +2347,12 @@ const pendingWrite: PendingWrite = {
       // feed results back to the model in original proposal order.
       if (pendingDecisions.length > 0) {
         streaming.onStatus?.(null);
+
+        // Apply auto-applied edits one at a time (two edits to one note must not race),
+        // before waiting on any card the user still has to decide.
+        for (const id of autoApplyIds) {
+          await useConfirmationGate.getState().confirmWrite(id);
+        }
 
         const decisions = await Promise.all(
           pendingDecisions.map(({ writeId }) => awaitWriteDecision(writeId))

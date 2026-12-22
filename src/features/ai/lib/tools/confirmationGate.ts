@@ -135,6 +135,7 @@ export interface PendingWrite {
   undoExpiry?:         number;        // Date.now() + 60_000
   insertedViaFallback?: boolean;      // set when insertInNote fell back to append
   resultNote?:         string;        // detail the model should relay (e.g. what a rewrite kept)
+  autoApplied?:        boolean;       // applied without a card (reversible note edits); shown as a one-line row
   errorMessage?:       string;
   createdEvents?:      { id: string; title: string; date: string; time: string | null }[];
   coverageAssignments?: { eventId: string; unitTitles: string[] }[];
@@ -156,6 +157,10 @@ interface ConfirmationGateState {
   // ChatPanel state: the chat embedded in the Thought Graph unmounts whenever you leave
   // thought mode, and component state would forget the dismissal and reopen the modal.
   dismissedBatchIds: Set<string>;
+  // Mirrors the "AI auto-applies note edits" app setting. Lives here so chat.ts can read it
+  // without importing the settings store (which needs a DOM). ChatPanel keeps it in sync.
+  autoApplyNoteEdits: boolean;
+  setAutoApplyNoteEdits: (on: boolean) => void;
 
   addPendingWrite:   (write: PendingWrite) => void;
   dismissBatch:      (batchId: string) => void;
@@ -174,6 +179,8 @@ interface ConfirmationGateState {
 export const useConfirmationGate = create<ConfirmationGateState>((set, get) => ({
   pendingWrites: new Map(),
   dismissedBatchIds: new Set(),
+  autoApplyNoteEdits: true,
+  setAutoApplyNoteEdits(on) { set({ autoApplyNoteEdits: on }); },
 
   // ── dismissBatch ────────────────────────────────────────────────────────────
   dismissBatch(batchId) {
@@ -382,6 +389,11 @@ export function awaitWriteDecision(
   writeId: string
 ): Promise<"confirmed" | "cancelled"> {
   return new Promise((resolve) => {
+    // An auto-applied write is executed before the loop starts waiting on it, so its
+    // resolver would never be called. Answer from the stored status instead.
+    const status = useConfirmationGate.getState().pendingWrites.get(writeId)?.status;
+    if (status === "executed" || status === "undone") { resolve("confirmed"); return; }
+    if (status === "error" || status === "cancelled") { resolve("cancelled"); return; }
     _pendingResolvers.set(writeId, resolve);
   });
 }

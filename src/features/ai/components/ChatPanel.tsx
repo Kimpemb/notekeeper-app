@@ -19,6 +19,7 @@ import {
 import type { ProviderMessage } from "@/features/ai/lib/client";
  
 import { BatchConfirmationModal, BatchSummaryChip } from "@/features/ai/components/BatchConfirmationModal";
+import { AutoAppliedLine } from "@/features/ai/components/AutoAppliedLine";
 import {
   useConfirmationGate,
   type PendingWrite,
@@ -406,7 +407,7 @@ export function ChatPanel({ noteId, paneId, embedded = false, onCloseEmbedded }:
     const nextPendingBatch = groups
       .filter((g) => {
         if (dismissedBatchIds.has(g[0].batchId)) return false
-        const active = g.filter((w) => w.status !== "cancelled")
+        const active = g.filter((w) => w.status !== "cancelled" && !w.autoApplied)
         return active.length > 1 && active.some((w) => w.status === "pending")
       })
       .sort((a, b) => a[0].createdAt - b[0].createdAt)[0];
@@ -503,6 +504,11 @@ export function ChatPanel({ noteId, paneId, embedded = false, onCloseEmbedded }:
   const appWebSearch        = useAppSettings((s) => s.settings.web_search_enabled === 1)
   const { settings }        = useAppSettings()
   const autoSearch          = settings.web_search_auto_search === 1
+
+  // chat.ts reads this from the gate store (it cannot import the settings store).
+  useEffect(() => {
+    useConfirmationGate.getState().setAutoApplyNoteEdits(settings.autoApplyNoteEdits !== false)
+  }, [settings.autoApplyNoteEdits])
 
 useEffect(() => {
   if (!autoSearch || !appWebSearch) return
@@ -1691,7 +1697,22 @@ onRetry={msg.role === "user" ? () => handleRetry(msg.id, msg.content) : undefine
 
                     return (
                       <>
-                        {activeGroups.map((group) => {
+                        {activeGroups.flatMap((g) => g.filter((w) => w.autoApplied)).map((w) => (
+                          <AutoAppliedLine
+                            key={w.id}
+                            write={w}
+                            onUndo={(id) => useConfirmationGate.getState().undoWrite(id)}
+                            onOpenVersions={(nid) => {
+                              handleOpenNote(nid)
+                              useUIStore.getState().openVersionHistory(paneId === 2 ? 2 : 1)
+                            }}
+                          />
+                        ))}
+                        {activeGroups.map((fullGroup) => {
+                          // Auto-applied edits render as rows above; only decisions still
+                          // needed by the user go through the modal and chip.
+                          const group = fullGroup.filter((w) => !w.autoApplied)
+                          if (group.length === 0) return null
                           const batchId = group[0].batchId
                           const isOpen  = batchId === openBatchId
 
