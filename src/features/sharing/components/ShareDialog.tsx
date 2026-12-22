@@ -12,12 +12,12 @@ import { useEffect, useRef, useState } from "react";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useSyncStore } from "@/features/sync/store/useSyncStore";
 import { isVaultGateOpen } from "@/features/sync/lib/vaultGate";
-import { BLOCKED_TEXT } from "@/features/sharing/lib/shareDialogText";
+import { BLOCKED_TEXT, MIRROR_NOT_SYNCED_LINE, progressView, type ProgressLike } from "@/features/sharing/lib/shareDialogText";
 import { dialogGate, type GateState, type HandleState } from "@/features/sharing/lib/shareEligibility";
 import { useProfileStore } from "@/features/sharing/store/useProfileStore";
 import { lookupHandle } from "@/features/sharing/lib/handlesLive";
 import { loadSharePreview, hasLinkedShare } from "@/features/sharing/lib/sharePreviewLive";
-import { publishAndShare } from "@/features/sharing/lib/publishShare";
+import { publishAndShare, type PublishShareOutcome } from "@/features/sharing/lib/publishShare";
 import { runScreen, shareButtonState, type RunScreen } from "@/features/sharing/lib/shareRun";
 import { classifyError } from "@/features/sync/lib/classifyError";
 import { loadShareInfo } from "@/features/sharing/lib/shareInfoLive";
@@ -34,6 +34,22 @@ import { FirstShareForm } from "@/features/sharing/components/FirstShareForm";
 interface Props {
   noteId: string;
   onClose: () => void;
+}
+
+function WorkingView({ progress }: { progress: ProgressLike | null }) {
+  const view = progressView(progress);
+  return (
+    <div className="space-y-3" role="status" aria-live="polite">
+      <p className="text-sm text-idemora-text-normal leading-relaxed">{view.text}</p>
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-idemora-border">
+        <div
+          className={`h-full rounded-full bg-blue-500 transition-all duration-300 ${view.fraction === null ? "w-1/3 animate-pulse" : ""}`}
+          style={view.fraction === null ? undefined : { width: `${Math.round(view.fraction * 100)}%` }}
+        />
+      </div>
+      <p className="text-xs text-idemora-text-muted">Keep this window open until it finishes.</p>
+    </div>
+  );
 }
 
 export function ShareDialog({ noteId, onClose }: Props) {
@@ -55,6 +71,10 @@ export function ShareDialog({ noteId, onClose }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [pickedTeams, setPickedTeams] = useState<TeamPick[]>([]);
   const [teamsOffered, setTeamsOffered] = useState(false);
+  const [progress, setProgress] = useState<ProgressLike | null>(null);
+  // What the last run said, shown at the top of the shared screen instead of a dead-end screen.
+  const [banner, setBanner] = useState<string[] | null>(null);
+  const runId = useRef(0);
 
   // M6-G: sharing needs a handle, so readers can see who shared a note.
   const profile = useProfileStore((s) => s.profile);
@@ -116,15 +136,52 @@ export function ShareDialog({ noteId, onClose }: Props) {
   const activeInfo = idle && info?.kind === "active" ? info : null;
   const noneScreen = idle && info?.kind === "none";
 
+  /**
+   * After a run: on success go straight back to the shared screen (people, Add, Publish) with the
+   * result as a banner, so sharing with someone else needs no reopening. Failures, and a success
+   * whose share info cannot be reloaded, keep the result screen.
+   */
+  async function land(screen: RunScreen, outcome: PublishShareOutcome | null) {
+    const mine = ++runId.current;
+    if (screen.kind === "done") {
+      setProgress({ stage: "finishing" });
+      const next = await loadShareInfo(noteId);
+      if (next.kind === "active") {
+        setInfo(next);
+        setBanner(screen.lines);
+        screen = { kind: "done", lines: [] };
+      }
+    }
+    workingRef.current = false;
+    setWorking(false);
+    setProgress(null);
+    setResult(screen.kind === "done" && screen.lines.length === 0 ? null : screen);
+
+    // The mirror finishes after the share returns; a late failure joins the same message.
+    if (outcome && outcome.ok) {
+      void outcome.mirrorDone.then((m) => {
+        if (m.synced || runId.current !== mine) return;
+        const add = (lines: string[]) =>
+          lines.includes(MIRROR_NOT_SYNCED_LINE) ? lines : [lines[0] ?? "", MIRROR_NOT_SYNCED_LINE, ...lines.slice(1)];
+        setBanner((b) => (b ? add(b) : b));
+        setResult((r) => (r?.kind === "done" ? { kind: "done", lines: add(r.lines) } : r));
+      });
+    }
+  }
+
   async function runShare() {
     if (workingRef.current || !button.enabled) return;
     workingRef.current = true;
     setWorking(true);
     setFieldError(null);
+    setBanner(null);
+    setProgress(null);
     let screen: RunScreen;
+    let outcome: PublishShareOutcome | null = null;
     try {
       const isRepublish = await hasLinkedShare(noteId);
-      const outcome = await publishAndShare(noteId, { userIds: people.map((p) => p.userId) });
+      outcome = await publishAndShare(noteId, { userIds: people.map((p) => p.userId), onProgress: setProgress });
+      if (outcome.ok && pickedTeams.length > 0) setProgress({ stage: "teams" });
       const teamOpts = outcome.ok ? await shareWithPickedTeams(outcome.published.rootCopyId, pickedTeams) : {};
       screen = runScreen(outcome, { isRepublish, ...teamOpts });
       if (outcome.ok) void useShareMarkerStore.getState().set(noteId, outcome.share.grantsTotal);
@@ -132,9 +189,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
       console.warn("[share] run failed:", err);
       screen = { kind: "failed", text: classifyError(err, "apply").text };
     }
-    workingRef.current = false;
-    setWorking(false);
-    setResult(screen);
+    await land(screen, outcome);
   }
 
   async function refreshInfo() {
@@ -149,9 +204,12 @@ export function ShareDialog({ noteId, onClose }: Props) {
     setWorking(true);
     setFieldError(null);
     setNotice(null);
+    setBanner(null);
+    setProgress(null);
     let screen: RunScreen;
+    let outcome: PublishShareOutcome | null = null;
     try {
-      const outcome = await publishAndShare(noteId, { userIds: [] });
+      outcome = await publishAndShare(noteId, { userIds: [], onProgress: setProgress });
       const teamNames = info?.kind === "active" ? info.teams.map((t) => t.name) : undefined;
       screen = runScreen(outcome, { isRepublish: true, addingPeople: false, teamNames });
       if (outcome.ok) void useShareMarkerStore.getState().set(noteId, outcome.share.grantsTotal);
@@ -159,9 +217,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
       console.warn("[share] publish again failed:", err);
       screen = { kind: "failed", text: classifyError(err, "apply").text };
     }
-    workingRef.current = false;
-    setWorking(false);
-    setResult(screen);
+    await land(screen, outcome);
   }
 
   /** Unlink or Stop sharing finished: back to the not-shared screen with the confirmation line. */
@@ -210,6 +266,8 @@ export function ShareDialog({ noteId, onClose }: Props) {
             onPublishAll={() => void publishAgain()}
             onEnded={onEnded}
             escapeRef={escapeRef}
+            banner={banner}
+            onDismissBanner={() => setBanner(null)}
           />
         ) : (
           <>
@@ -226,9 +284,7 @@ export function ShareDialog({ noteId, onClose }: Props) {
                 <p className="text-sm text-idemora-text-muted leading-relaxed">{BLOCKED_TEXT[state.blocked]}</p>
               )}
               {state.kind === "ready" && working && (
-                <p className="text-sm text-idemora-text-muted leading-relaxed">
-                  Sharing&hellip; This can take a moment. Keep this window open.
-                </p>
+                <WorkingView progress={progress} />
               )}
               {state.kind === "ready" && !working && result?.kind === "done" && (
                 <div className="space-y-1.5">

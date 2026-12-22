@@ -59,9 +59,12 @@ interface Props {
   onEnded: (notice: string) => void;
   /** The dialog asks this on Escape: true when the screen handled it (it went back). */
   escapeRef: { current: (() => boolean) | null };
+  /** What the run that brought the person here said (headline first). Null when there is none. */
+  banner: string[] | null;
+  onDismissBanner: () => void;
 }
 
-export function ActiveShareView({ noteId, title, info, onClose, onRefresh, onPublishAll, onEnded, escapeRef }: Props) {
+export function ActiveShareView({ noteId, title, info, onClose, onRefresh, onPublishAll, onEnded, escapeRef, banner, onDismissBanner }: Props) {
   const myId = useSyncStore((s) => s.session?.user.id ?? null);
   const [input, setInput] = useState("");
   const [lookupBusy, setLookupBusy] = useState(false);
@@ -109,6 +112,11 @@ export function ActiveShareView({ noteId, title, info, onClose, onRefresh, onPub
   const status = statusView({ people: info.people.length, teams: info.teams.length, changed: info.changed });
   const busy = manageBusy || lookupBusy;
   const confirming = removing !== null || confirmEnd !== null;
+
+  // The result banner has done its job once the person starts something else.
+  useEffect(() => {
+    if (banner && busy) onDismissBanner();
+  }, [banner, busy, onDismissBanner]);
 
   /** Look up a handle and give that person read access (no publish, D-E). */
   async function grantPerson() {
@@ -175,6 +183,15 @@ export function ActiveShareView({ noteId, title, info, onClose, onRefresh, onPub
 
       <div className={DIALOG_BODY}>
         <ReviewChangesRow changed={info.changed} disabled={busy} onOpen={openReview} />
+
+        {banner && banner.length > 0 && (
+          <div className="mt-3 rounded-lg border border-idemora-border p-3 space-y-1" role="status">
+            <p className="text-sm text-idemora-text-normal">{banner[0]}</p>
+            {banner.slice(1).map((line) => (
+              <p key={line} className="text-xs text-idemora-text-muted leading-relaxed">{line}</p>
+            ))}
+          </div>
+        )}
 
         {notice && <p className="text-xs text-idemora-text-muted mt-3">{notice}</p>}
 

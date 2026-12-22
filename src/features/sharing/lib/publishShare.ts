@@ -27,6 +27,17 @@ import {
 
 type PublishOk = Extract<PublishOutcome, { ok: true }>;
 
+/** What a share is doing right now, for the dialog's progress line. */
+export type ShareProgress =
+  | { stage: "preparing" }
+  | { stage: "uploading"; done: number; total: number }
+  | { stage: "access" };
+
+export interface MirrorResult {
+  synced: boolean;
+  error: string | null;
+}
+
 export type PublishShareOutcome =
   | { ok: false; reason: Exclude<PublishOutcome, { ok: true }>["reason"] | "sync_paused" }
   | { ok: false; reason: "push_incomplete"; published: PublishOk; notSent: string[] }
@@ -35,9 +46,14 @@ export type PublishShareOutcome =
       ok: true;
       published: PublishOk;
       share: { notes: number; grantsAdded: number; grantsTotal: number };
-      /** False when the hosted mirror could not be updated (the share itself worked). Publish again to retry. */
+      /**
+       * The hosted mirror now finishes in the background, so these are what is known when the
+       * share returns: always synced / no error. Wait for mirrorDone to learn the real result.
+       */
       mirrorSynced: boolean;
       mirrorError: string | null;
+      /** Settles when the background mirror sync ends. Never rejects. Publish again to retry a failure. */
+      mirrorDone: Promise<MirrorResult>;
       /** Open source notes whose unsaved edits could not be confirmed saved before publishing (Q21). Usually empty. */
       unflushed: string[];
     };
@@ -72,8 +88,16 @@ async function loadShape(
 
 export async function publishAndShare(
   rootId: string,
-  opts: { userIds?: string[] } = {}
+  opts: { userIds?: string[]; onProgress?: (p: ShareProgress) => void } = {}
 ): Promise<PublishShareOutcome> {
+  const progress = (p: ShareProgress) => {
+    try {
+      opts.onProgress?.(p);
+    } catch {
+      // a broken progress listener must never stop a share
+    }
+  };
+  progress({ stage: "preparing" });
   // A fresh device must not push while the vault gate is closed (same rule as the drain).
   if (!(await isVaultGateOpen())) return { ok: false, reason: "sync_paused" };
 
@@ -88,6 +112,8 @@ export async function publishAndShare(
 
   const pushIds = [...published.pushOrder, ...published.orphans.trashed];
   const shape = await loadShape(pushIds);
+  let uploaded = 0;
+  progress({ stage: "uploading", done: 0, total: pushIds.length });
   const perNote: { id: string; ms: number }[] = [];
   const tPush = Date.now();
   const run = await pushInLevels(
@@ -98,6 +124,8 @@ export async function publishAndShare(
       const t = Date.now();
       const status = await pushToHostedSync(id);
       perNote.push({ id, ms: Date.now() - t });
+      // "busy" notes are retried by pushInLevels, so only count a note once it is settled
+      if (status !== "busy") progress({ stage: "uploading", done: ++uploaded, total: pushIds.length });
       return status;
     },
     sleep
@@ -107,6 +135,7 @@ export async function publishAndShare(
     return { ok: false, reason: "push_incomplete", published, notSent: run.failed.map((f) => f.id) };
   }
 
+  progress({ stage: "access" });
   const { data, error } = await supabase.rpc("share_note", {
     p_root_id: published.rootCopyId,
     p_user_ids: opts.userIds ?? [],
@@ -117,15 +146,17 @@ export async function publishAndShare(
 
   const t4 = Date.now();
 
-  let mirrorSynced = true;
-  let mirrorError: string | null = null;
-  try {
-    await pushMirror(published.rootCopyId);
-  } catch (err) {
-    mirrorSynced = false;
-    mirrorError = err instanceof Error ? err.message : String(err);
-    console.warn("[publish] mirror sync failed:", mirrorError);
-  }
+  // The mirror only helps a second device of the owner; the recipient needs nothing from it. So it
+  // finishes in the background and the dialog can say "Shared" about a second sooner.
+  const mirrorDone: Promise<MirrorResult> = pushMirror(published.rootCopyId).then(
+    () => ({ synced: true, error: null }),
+    (err) => {
+      const error = err instanceof Error ? err.message : String(err);
+      console.warn("[publish] mirror sync failed:", error);
+      return { synced: false, error };
+    }
+  );
+  void mirrorDone.then(() => console.info(`[publish] mirror finished ${Date.now() - t4}ms after the share returned`));
 
   const slowest = [...perNote]
     .sort((a, b) => b.ms - a.ms)
@@ -133,7 +164,7 @@ export async function publishAndShare(
     .map((n) => `${n.id.slice(0, 6)} ${n.ms}ms ${Math.round((shape.sizes.get(n.id) ?? 0) / 1024)}KB`);
   const totalKb = Math.round([...shape.sizes.values()].reduce((a, b) => a + b, 0) / 1024);
   console.info(
-    `[publish] ${pushIds.length} notes, ${totalKb}KB | flush ${t1 - t0}ms, write copies ${t2 - t1}ms, load ${tPush - t2}ms, push ${t3 - tPush}ms, share rpc ${t4 - t3}ms, mirror ${Date.now() - t4}ms | slowest: ${slowest.join("; ")}`
+    `[publish] ${pushIds.length} notes, ${totalKb}KB | flush ${t1 - t0}ms, write copies ${t2 - t1}ms, load ${tPush - t2}ms, push ${t3 - tPush}ms, share rpc ${t4 - t3}ms | slowest: ${slowest.join("; ")}`
   );
 
   const r = (data ?? {}) as { notes?: number; grants_added?: number; grants_total?: number };
@@ -141,8 +172,9 @@ export async function publishAndShare(
     ok: true,
     published,
     share: { notes: r.notes ?? 0, grantsAdded: r.grants_added ?? 0, grantsTotal: r.grants_total ?? 0 },
-    mirrorSynced,
-    mirrorError,
+    mirrorSynced: true,
+    mirrorError: null,
+    mirrorDone,
     unflushed: flush.unconfirmed,
   };
 }

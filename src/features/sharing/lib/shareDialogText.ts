@@ -108,6 +108,8 @@ export function failureText(
 
 // ---------------------------------------------------------------- success (screen D)
 
+export const MIRROR_NOT_SYNCED_LINE = "The share worked. Publish again to finish syncing.";
+
 export const AI_OFFLINE_NOTE =
   "If you exclude a note from search while offline, it stops being shared the next time you sync.";
 
@@ -147,7 +149,7 @@ export function successLines(s: SuccessInput): string[] {
       : `Shared ${noun(s.notes, "note", "notes")} with ${who}.`,
   ];
   for (const f of s.teamFailures ?? []) lines.push(f);
-  if (!s.mirrorSynced) lines.push("The share worked. Publish again to finish syncing.");
+  if (!s.mirrorSynced) lines.push(MIRROR_NOT_SYNCED_LINE);
   if (s.unflushedCount > 0) {
     lines.push("Some recent edits in open notes may not be included yet. Publish again.");
   }
@@ -247,4 +249,36 @@ export function countChangedSources(input: {
     else if ((input.revisions.get(id) ?? 0) > was) changed++;
   }
   return changed;
+}
+
+// ---------------------------------------------------------------- progress
+
+export type ProgressLike =
+  | { stage: "preparing" }
+  | { stage: "uploading"; done: number; total: number }
+  | { stage: "access" }
+  | { stage: "teams" }
+  | { stage: "finishing" };
+
+/** The line shown while a share runs, and how far along it is (0 to 1), or null when unknown. */
+export function progressView(p: ProgressLike | null): { text: string; fraction: number | null } {
+  if (p === null) return { text: "Sharing\u2026", fraction: null };
+  switch (p.stage) {
+    case "preparing":
+      return { text: "Preparing your notes\u2026", fraction: null };
+    case "uploading": {
+      const total = Math.max(p.total, 1);
+      const done = Math.min(Math.max(p.done, 0), total);
+      return {
+        text: p.total <= 1 ? "Uploading\u2026" : `Uploading ${done} of ${p.total} notes\u2026`,
+        fraction: done / total,
+      };
+    }
+    case "access":
+      return { text: "Giving access\u2026", fraction: 1 };
+    case "teams":
+      return { text: "Adding teams\u2026", fraction: 1 };
+    case "finishing":
+      return { text: "Almost done\u2026", fraction: 1 };
+  }
 }

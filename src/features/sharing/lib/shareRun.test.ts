@@ -49,6 +49,7 @@ describe("runScreen", () => {
       share: { notes: 4, grantsAdded: 1, grantsTotal: 2 },
       mirrorSynced: true,
       mirrorError: null,
+      mirrorDone: Promise.resolve({ synced: true, error: null }),
       unflushed: [],
     };
     const s = runScreen(o, { isRepublish: false });
@@ -62,6 +63,7 @@ describe("runScreen", () => {
       share: { notes: 4, grantsAdded: 0, grantsTotal: 0 },
       mirrorSynced: true,
       mirrorError: null,
+      mirrorDone: Promise.resolve({ synced: true, error: null }),
       unflushed: [],
     };
     const s = runScreen(o, { isRepublish: false, teamNames: ["Design"], teamFailures: ["Could not share with the team Ops. x"] });
@@ -75,6 +77,7 @@ describe("runScreen", () => {
       share: { notes: 1, grantsAdded: 1, grantsTotal: 1 },
       mirrorSynced: false,
       mirrorError: "x",
+      mirrorDone: Promise.resolve({ synced: true, error: null }),
       unflushed: ["n1"],
     };
     const s = runScreen(o, { isRepublish: false });

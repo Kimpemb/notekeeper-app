@@ -9,6 +9,7 @@ import {
   countChangedSources,
   failureText,
   previewLines,
+  progressView,
   shareErrorText,
   successLines,
   treeCountsText,
@@ -183,5 +184,27 @@ describe("countChangedSources", () => {
   });
   it("ignores links whose source is no longer in the list", () => {
     expect(countChangedSources({ sourceIds: ["a"], links, revisions: new Map([["a", 3]]) })).toBe(0);
+  });
+});
+
+describe("progressView", () => {
+  it("shows counts while uploading and stays within 0 to 1", () => {
+    expect(progressView({ stage: "uploading", done: 6, total: 14 })).toEqual({
+      text: "Uploading 6 of 14 notes\u2026",
+      fraction: 6 / 14,
+    });
+    expect(progressView({ stage: "uploading", done: 20, total: 14 }).fraction).toBe(1);
+    expect(progressView({ stage: "uploading", done: 0, total: 0 }).fraction).toBe(0);
+  });
+
+  it("has a line for every stage and for no progress yet", () => {
+    for (const stage of ["preparing", "access", "teams", "finishing"] as const) {
+      expect(progressView({ stage }).text.length).toBeGreaterThan(0);
+    }
+    expect(progressView(null).text).toBe("Sharing\u2026");
+  });
+
+  it("does not say '1 of 1 notes'", () => {
+    expect(progressView({ stage: "uploading", done: 0, total: 1 }).text).toBe("Uploading\u2026");
   });
 });
