@@ -12,6 +12,7 @@
 // the notes on the server with source_type = 'note'. It is safe to call again on an already
 // shared root (it re-flags the tree and skips existing grants).
 
+import { getDb } from "@/features/notes/db/client";
 import { supabase } from "@/features/sync/db/supabaseClient";
 import { pushToHostedSync } from "@/features/sync/lib/pushToHostedSync";
 import { isVaultGateOpen } from "@/features/sync/lib/vaultGate";
@@ -20,7 +21,7 @@ import { pushMirror } from "@/features/sharing/lib/mirrorSyncLive";
 import { flushSourceTree } from "@/features/sharing/lib/flushSourcesLive";
 import {
   mapShareError,
-  pushInOrder,
+  pushInLevels,
   type ShareErrorInfo,
 } from "@/features/sharing/lib/publishShareCore";
 
@@ -43,6 +44,26 @@ export type PublishShareOutcome =
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+// Notes at the same depth are pushed together, this many at a time. Each push is several
+// network round trips, so one at a time made big trees slow on a distant connection.
+const PUSH_CONCURRENCY = 5;
+const PARENT_CHUNK = 400;
+
+async function loadParents(ids: readonly string[]): Promise<Map<string, string | null>> {
+  const db = await getDb();
+  const out = new Map<string, string | null>();
+  for (let i = 0; i < ids.length; i += PARENT_CHUNK) {
+    const part = ids.slice(i, i + PARENT_CHUNK);
+    const marks = part.map((_, k) => `$${k + 1}`).join(",");
+    const rows = await db.select<{ id: string; parent_id: string | null }[]>(
+      `SELECT id, parent_id FROM notes WHERE id IN (${marks})`,
+      part
+    );
+    for (const r of rows) out.set(r.id, r.parent_id);
+  }
+  return out;
+}
+
 export async function publishAndShare(
   rootId: string,
   opts: { userIds?: string[] } = {}
@@ -51,16 +72,23 @@ export async function publishAndShare(
   if (!(await isVaultGateOpen())) return { ok: false, reason: "sync_paused" };
 
   // Q21: save edits still sitting in open editors, so the copy is built from what the author sees.
+  const t0 = Date.now();
   const flush = await flushSourceTree(rootId);
+  const t1 = Date.now();
 
   const published = await publishAll(rootId);
   if (!published.ok) return published;
+  const t2 = Date.now();
 
-  const run = await pushInOrder(
-    [...published.pushOrder, ...published.orphans.trashed],
+  const pushIds = [...published.pushOrder, ...published.orphans.trashed];
+  const run = await pushInLevels(
+    pushIds,
+    await loadParents(pushIds),
+    PUSH_CONCURRENCY,
     (id) => pushToHostedSync(id),
     sleep
   );
+  const t3 = Date.now();
   if (run.failed.length > 0) {
     return { ok: false, reason: "push_incomplete", published, notSent: run.failed.map((f) => f.id) };
   }
@@ -73,6 +101,8 @@ export async function publishAndShare(
     return { ok: false, reason: "share_failed", published, error: mapShareError(error) };
   }
 
+  const t4 = Date.now();
+
   let mirrorSynced = true;
   let mirrorError: string | null = null;
   try {
@@ -82,6 +112,10 @@ export async function publishAndShare(
     mirrorError = err instanceof Error ? err.message : String(err);
     console.warn("[publish] mirror sync failed:", mirrorError);
   }
+
+  console.info(
+    `[publish] ${pushIds.length} notes: flush ${t1 - t0}ms, write copies ${t2 - t1}ms, push ${t3 - t2}ms, share rpc ${t4 - t3}ms, mirror ${Date.now() - t4}ms`
+  );
 
   const r = (data ?? {}) as { notes?: number; grants_added?: number; grants_total?: number };
   return {
