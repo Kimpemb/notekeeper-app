@@ -66,15 +66,25 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: 'Idemora v__VERSION__'
           releaseBody: |
-            ## What's new in v2.6.0
+            ## What's new in v2.6.1
+
+            **New**
+            - Email when a shared note is updated: people you shared a note with now get an email when you publish real changes to it, at most once every 6 hours per note. The "Email me about shared notes" setting turns these off too
+
+            **Improved**
+            - Sharing is much faster on large sets of notes: notes upload several at a time, and updating an existing share no longer sends hundreds of separate requests
+            - While you share, the dialog now shows each step and a progress bar ("Uploading 6 of 14 notes")
+            - After sharing you land back on the shared screen, so you can add another person without reopening the dialog
+            - The share finishes about a second sooner, because the online list of published notes now updates in the background
+
+            **Known issues**
+            - Emails are not sent for notes that were shared before v2.6.0
+
+            **In v2.6.0**
 
             **New**
             - Email when a note is shared with you: you now get an email when someone shares a note with you, attaches one to a team you are in, or adds you to a team that already has notes
             - New setting in Settings > Sync, "Email me about shared notes", to turn these emails off
-
-            **Known issues**
-            - Sharing a large set of notes can still take a while
-            - Sharing emails are not sent for notes that were shared before this version
 
             **In v2.5.0**
 
