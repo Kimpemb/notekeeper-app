@@ -71,6 +71,7 @@ import {
 import { resolveActiveThoughtGraphId, resolveNoteIdPrefix } from "./readTools";
 import { assembleRewrite } from "./rewriteNote";
 import { fingerprintDoc, compareFingerprints } from "./noteFidelity";
+import { contentSignature } from "./autoApply";
 // ─── Block-ID backfill for tool-generated nodes ──────────────────────────────
 //
 // Write-tool operations never pass through a mounted TipTap editor, so the
@@ -483,6 +484,17 @@ async function findNoteByAnyId(id: string) {
     if (full) note = await getNoteById(full);
   }
   return note && note.deleted_at === null ? note : null;
+}
+
+/** Text-and-structure signature of a note (full or short id), or null if it is gone. Used to guard Undo. */
+export async function readNoteSignature(anyId: string): Promise<string | null> {
+  const note = await findNoteByAnyId(anyId);
+  if (!note) return null;
+  try {
+    return contentSignature(JSON.parse(note.content));
+  } catch {
+    return `raw:${note.content}`;
+  }
 }
 
 export async function executeRewriteNote(

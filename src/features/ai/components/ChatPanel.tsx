@@ -20,6 +20,7 @@ import type { ProviderMessage } from "@/features/ai/lib/client";
  
 import { BatchConfirmationModal, BatchSummaryChip } from "@/features/ai/components/BatchConfirmationModal";
 import { AutoAppliedLine } from "@/features/ai/components/AutoAppliedLine";
+import { RecentAIChanges } from "@/features/ai/components/RecentAIChanges";
 import {
   useConfirmationGate,
   type PendingWrite,
@@ -504,6 +505,13 @@ export function ChatPanel({ noteId, paneId, embedded = false, onCloseEmbedded }:
   const appWebSearch        = useAppSettings((s) => s.settings.web_search_enabled === 1)
   const { settings }        = useAppSettings()
   const autoSearch          = settings.web_search_auto_search === 1
+
+  // Edits show once: as a row in the chat for the latest reply only, and in the header
+  // list (Recent AI changes) once a newer request has started.
+  const lastAssistantId = useMemo(
+    () => [...messages].reverse().find((m) => m.role === "assistant")?.id,
+    [messages]
+  )
 
   // chat.ts reads this from the gate store (it cannot import the settings store).
   useEffect(() => {
@@ -1539,6 +1547,14 @@ const meta = await streamChatWithNotes(
           )}
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
+          <RecentAIChanges
+            writes={[...pendingWrites.values()].filter((w) => w.assistantMessageId !== lastAssistantId)}
+            onUndo={(id) => useConfirmationGate.getState().undoWrite(id)}
+            onOpenVersions={(nid) => {
+              handleOpenNote(nid)
+              useUIStore.getState().openVersionHistory(paneId === 2 ? 2 : 1)
+            }}
+          />
           {messages.length > 0 && (
             <>
               <button
@@ -1697,7 +1713,7 @@ onRetry={msg.role === "user" ? () => handleRetry(msg.id, msg.content) : undefine
 
                     return (
                       <>
-                        {activeGroups.flatMap((g) => g.filter((w) => w.autoApplied)).map((w) => (
+                        {activeGroups.flatMap((g) => g.filter((w) => w.autoApplied && w.assistantMessageId === lastAssistantId)).map((w) => (
                           <AutoAppliedLine
                             key={w.id}
                             write={w}

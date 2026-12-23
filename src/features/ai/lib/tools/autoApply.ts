@@ -40,3 +40,66 @@ export function parseWriteResultNote(note: string | undefined): { fidelity?: str
   if (w && w[1].trim()) out.warning = w[1].trim();
   return out;
 }
+
+// ─── Undo safety (no 60-second window for auto-applied edits) ────────────────
+// Undo writes the old content back over the note, so it is only safe while the note is
+// still as the AI left it. We compare a signature of the note's text and block structure
+// (not the raw JSON and not notes.revision: the editor re-saves a note on its own, which
+// changes both without the user changing anything).
+
+type Json = Record<string, unknown>;
+
+const SIG_TEXTBLOCKS = new Set(["paragraph", "heading", "codeBlock"]);
+
+function sigText(node: Json): string {
+  if (node.type === "text") return typeof node.text === "string" ? node.text : "";
+  const kids = Array.isArray(node.content) ? (node.content as Json[]) : [];
+  return kids.map(sigText).join("");
+}
+
+/** One line per block: its type (and heading level) plus its whitespace-normalised text. Empty paragraphs are skipped. */
+export function contentSignature(doc: unknown): string {
+  const lines: string[] = [];
+  const walk = (node: Json) => {
+    if (!node || typeof node !== "object") return;
+    const type = node.type as string | undefined;
+    if (type && SIG_TEXTBLOCKS.has(type)) {
+      const text = sigText(node).replace(/\s+/g, " ").trim();
+      if (!text) return;
+      const level = type === "heading" ? String((node.attrs as Json | undefined)?.level ?? "") : "";
+      lines.push(`${type}${level}:${text}`);
+      return;
+    }
+    if (type === "image" || type === "subPage" || type === "inlineMath" || type === "blockMath" || type === "table") {
+      lines.push(type);
+    }
+    if (Array.isArray(node.content)) for (const k of node.content as Json[]) walk(k);
+  };
+  walk((doc ?? {}) as Json);
+  return lines.join("\n");
+}
+
+export type UndoVerdict = "ok" | "changed" | "missing" | "unknown";
+
+export function undoVerdict(signatureAfter: string | undefined, currentSignature: string | null): UndoVerdict {
+  if (currentSignature === null) return "missing";
+  if (signatureAfter === undefined) return "unknown";
+  return signatureAfter === currentSignature ? "ok" : "changed";
+}
+
+export const UNDO_BLOCKED_MESSAGE: Record<Exclude<UndoVerdict, "ok">, string> = {
+  changed: "The note changed after this edit, so undoing would overwrite newer changes. Use Versions to go back to an earlier copy.",
+  missing: "The note no longer exists.",
+  unknown: "Could not confirm the note is unchanged, so Undo is off. Use Versions instead.",
+};
+
+/** "just now", "5 min ago", "2 h ago", "3 d ago". */
+export function formatAgo(thenMs: number, nowMs: number): string {
+  const s = Math.max(0, Math.round((nowMs - thenMs) / 1000));
+  if (s < 45) return "just now";
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h ago`;
+  return `${Math.round(h / 24)} d ago`;
+}

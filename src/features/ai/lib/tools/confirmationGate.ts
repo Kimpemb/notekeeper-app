@@ -7,6 +7,7 @@
 
 import { create } from "zustand";
 import {
+  readNoteSignature,
   executeAppendToNote,
   executeInsertInNote,
   executeReplaceInNote,
@@ -98,6 +99,7 @@ import {
   type UnlinkNoteFromGoalUndoData,
 } from "./writeTools";
 import type { CalendarConflict } from "./writeTools";
+import { undoVerdict, UNDO_BLOCKED_MESSAGE } from "./autoApply";
 import { packUnitsIntoSessionsSorted } from "@/features/scheduler/lib/coveragePacker";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -136,6 +138,8 @@ export interface PendingWrite {
   insertedViaFallback?: boolean;      // set when insertInNote fell back to append
   resultNote?:         string;        // detail the model should relay (e.g. what a rewrite kept)
   autoApplied?:        boolean;       // applied without a card (reversible note edits); shown as a one-line row
+  signatureAfter?:     string;        // text-and-structure signature of the note right after an auto-applied edit; Undo needs it to still match
+  undoBlocked?:        string;        // why Undo was refused (the note changed since)
   errorMessage?:       string;
   createdEvents?:      { id: string; title: string; date: string; time: string | null }[];
   coverageAssignments?: { eventId: string; unitTitles: string[] }[];
@@ -235,11 +239,20 @@ export const useConfirmationGate = create<ConfirmationGateState>((set, get) => (
         return;
       }
 
+      // Auto-applied note edits have no 60-second window: Undo stays available while the
+      // note is exactly as the AI left it (see undoWrite).
+      let signatureAfter: string | undefined;
+      if (pw.autoApplied) {
+        const nid = (result.undoData as { noteId?: string } | undefined)?.noteId;
+        if (nid) signatureAfter = (await readNoteSignature(nid).catch(() => null)) ?? undefined;
+      }
+
       _setPendingWrite({
         ...pw,
         status:              "executed",
         undoData:            result.undoData,
-        undoExpiry:          Date.now() + 60_000,
+        undoExpiry:          pw.autoApplied ? undefined : Date.now() + 60_000,
+        signatureAfter,
         insertedViaFallback: result.insertedViaFallback ?? pw.insertedViaFallback,
         resultNote:          (result as unknown as { resultNote?: string }).resultNote,
         createdEvents:       (result as unknown as { createdEvents?: PendingWrite["createdEvents"] }).createdEvents,
@@ -322,11 +335,30 @@ export const useConfirmationGate = create<ConfirmationGateState>((set, get) => (
     const { pendingWrites, _setPendingWrite } = get();
     const pw = pendingWrites.get(id);
     if (!pw || pw.status !== "executed") return;
-    if (!pw.undoExpiry || Date.now() > pw.undoExpiry) return;
+    if (!pw.autoApplied && (!pw.undoExpiry || Date.now() > pw.undoExpiry)) return;
+
+    const noteId = (pw.undoData as { noteId?: string } | undefined)?.noteId;
+
+    // Auto-applied edits can be undone at any time, but never over newer changes.
+    if (pw.autoApplied) {
+      const current = noteId ? await readNoteSignature(noteId).catch(() => null) : null;
+      const verdict = undoVerdict(pw.signatureAfter, current);
+      if (verdict !== "ok") {
+        console.warn("[undo] refused:", verdict, {
+          expectedLines: pw.signatureAfter?.split("\n").length,
+          currentLines:  current?.split("\n").length,
+        });
+        const latest = get().pendingWrites.get(id) ?? pw;
+        _setPendingWrite({ ...latest, undoBlocked: UNDO_BLOCKED_MESSAGE[verdict] });
+        return;
+      }
+    }
 
     try {
       await dispatchUndo(pw.toolName, pw.undoData);
-      _setPendingWrite({ ...pw, status: "undone" });
+
+      const latest = get().pendingWrites.get(id) ?? pw;
+      _setPendingWrite({ ...latest, status: "undone", undoBlocked: undefined });
     } catch (err) {
       console.error("[confirmationGate] undo failed:", err);
       // Don't change status — let the user retry or accept the state

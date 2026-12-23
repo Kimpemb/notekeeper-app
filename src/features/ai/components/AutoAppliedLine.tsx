@@ -6,21 +6,23 @@
 
 import { useState } from "react";
 import type { PendingWrite } from "@/features/ai/lib/tools/confirmationGate";
-import { noteTitleFromPreview, parseWriteResultNote } from "@/features/ai/lib/tools/autoApply";
+import { noteTitleFromPreview, parseWriteResultNote, formatAgo } from "@/features/ai/lib/tools/autoApply";
 
 interface Props {
   write:          PendingWrite;
   onUndo:         (id: string) => Promise<void> | void;
   onOpenVersions: (noteId: string) => void;
+  showTime?:      boolean;
 }
 
-export function AutoAppliedLine({ write, onUndo, onOpenVersions }: Props) {
+export function AutoAppliedLine({ write, onUndo, onOpenVersions, showTime = false }: Props) {
   const [undoing, setUndoing] = useState(false);
 
   const title  = noteTitleFromPreview(write.preview.title);
   const noteId = (write.undoData as { noteId?: string } | undefined)?.noteId;
   const { fidelity, warning } = parseWriteResultNote(write.resultNote);
-  const canUndo = write.status === "executed" && !!write.undoExpiry && !undoing;
+  // Auto-applied edits have no timer; the gate refuses Undo if the note changed since.
+  const canUndo = write.status === "executed" && !undoing;
 
   let label: string;
   if (write.status === "executed")       label = `Edited “${title}”`;
@@ -39,7 +41,10 @@ export function AutoAppliedLine({ write, onUndo, onOpenVersions }: Props) {
   return (
     <div className="mx-3 mt-1 mb-1 px-3 py-2 rounded-lg border border-idemora-border bg-idemora-bg-primary">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-[11px] font-medium text-idemora-text-normal truncate">{label}</span>
+        <span className="text-[11px] font-medium text-idemora-text-normal truncate">
+          {label}
+          {showTime && <span className="ml-2 font-normal text-idemora-text-muted">{formatAgo(write.createdAt, Date.now())}</span>}
+        </span>
         <span className="shrink-0 flex items-center gap-3">
           {canUndo && <button onClick={handleUndo} className={btn}>Undo</button>}
           {noteId && write.status !== "error" && (
@@ -49,6 +54,9 @@ export function AutoAppliedLine({ write, onUndo, onOpenVersions }: Props) {
       </div>
       {write.status === "executed" && fidelity && (
         <p className="mt-1 text-[10px] text-idemora-text-muted">{fidelity}</p>
+      )}
+      {write.status === "executed" && write.undoBlocked && (
+        <p className="mt-1 text-[10px] text-amber-500">{write.undoBlocked}</p>
       )}
       {write.status === "executed" && warning && (
         <p className="mt-1 text-[10px] text-amber-500">Check this: {warning}</p>
