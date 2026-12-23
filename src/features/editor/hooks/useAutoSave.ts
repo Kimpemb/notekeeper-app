@@ -30,6 +30,7 @@ import { pushToHostedSync } from "@/features/sync/lib/pushToHostedSync";
 import { nudgeIndexer } from "@/features/ai/lib/indexer";
 import { useAIStore } from "@/features/ai/store/useAIStore";
 import { registerEditor, trackSave } from "@/features/editor/lib/pendingSaves";
+import { addLiveEditor } from "@/features/editor/lib/liveEditors";
 
 const HARD_CAP_MS = 30_000;
 
@@ -297,6 +298,51 @@ const save = useCallback(() => {
       }
     };
   }, [editor, noteId, updateNote, clearTimers, suppressSave, contentLoading, runScheduledBackupIfDue, runBlockRevisionSnapshot, runHostedPush]);
+
+  // ── Outside writes (the AI) ───────────────────────────────────────────────
+  useEffect(() => {
+    if (!editor || !noteId) return;
+    let wasEditable = true;
+    let locks = 0; // two writes can overlap (an edit and an Undo)
+    return addLiveEditor(noteId, {
+      setLocked(locked) {
+        if (editor.isDestroyed) return;
+        if (locked) {
+          if (locks++ === 0) wasEditable = editor.isEditable;
+          editor.setEditable(false, false);
+        } else if (--locks === 0) {
+          editor.setEditable(wasEditable, false);
+        }
+      },
+      async flush() {
+        if (editor.isDestroyed || !(isDirty.current || savePending.current)) return;
+        const content = JSON.stringify(editor.getJSON());
+        if (content === '{"type":"doc","content":[]}') return;
+        clearTimers();
+        savePending.current = false;
+        isDirty.current = false;
+        try {
+          await trackSave(noteId, updateNote(noteId, { content, plaintext: editor.getText() }, true));
+          onSaveComplete?.(content, noteId);
+        } catch (err) {
+          isDirty.current = true;
+          throw err;
+        }
+      },
+      reload(content) {
+        if (editor.isDestroyed) return;
+        clearTimers();
+        savePending.current = false;
+        isDirty.current = false;
+        editor.chain()
+          .setMeta("addToHistory", false)
+          .setMeta("preventAutoSave", true)
+          .setContent(JSON.parse(content), { emitUpdate: false })
+          .run();
+        onSaveComplete?.(content, noteId); // after setContent: it reads links from the editor
+      },
+    });
+  }, [editor, noteId, updateNote, onSaveComplete, clearTimers]);
 
   // ── Editor registration ───────────────────────────────────────────────────
   // Declared AFTER the unmount flush on purpose: React runs cleanups in declaration

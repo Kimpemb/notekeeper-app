@@ -101,6 +101,7 @@ import {
 import type { CalendarConflict } from "./writeTools";
 import { undoVerdict, UNDO_BLOCKED_MESSAGE, NOTE_EDIT_TOOLS } from "./autoApply";
 import { recordAiEdit } from "./aiEditLog";
+import { withNoteWrite } from "@/features/editor/lib/noteWrite";
 import { packUnitsIntoSessionsSorted } from "@/features/scheduler/lib/coveragePacker";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -228,7 +229,7 @@ export const useConfirmationGate = create<ConfirmationGateState>((set, get) => (
       console.log("[confirmWrite] FULL toolInput:", pw.toolInput);
       console.log("[confirmWrite] dispatching:", pw.toolName, JSON.stringify(pw.toolInput).slice(0, 300));
       const startedAt = Date.now(); // before the write, so the state it produces sorts after this moment
-      const result = await dispatch(pw.toolName, pw.toolInput);
+      const result = await inNoteWrite(pw.toolName, pw.toolInput, () => dispatch(pw.toolName, pw.toolInput));
       console.log("[confirmWrite] result:", JSON.stringify(result).slice(0, 300));
 
       if (!result.success) {
@@ -361,26 +362,30 @@ export const useConfirmationGate = create<ConfirmationGateState>((set, get) => (
     if (!pw || pw.status !== "executed") return;
     if (!pw.autoApplied && (!pw.undoExpiry || Date.now() > pw.undoExpiry)) return;
 
-    // Auto-applied edits can be undone at any time, but never over newer changes.
-    if (pw.autoApplied) {
-      const current = await readStateSignature(pw.toolName, pw.undoData).catch(() => null);
-      const verdict = undoVerdict(pw.signatureAfter, current);
-      if (verdict !== "ok") {
-        console.warn("[undo] refused:", verdict, {
-          expectedLines: pw.signatureAfter?.split("\n").length,
-          currentLines:  current?.split("\n").length,
-        });
-        const latest = get().pendingWrites.get(id) ?? pw;
-        _setPendingWrite({ ...latest, undoBlocked: UNDO_BLOCKED_MESSAGE[verdict] });
-        return;
-      }
-    }
-
     try {
-      await dispatchUndo(pw.toolName, pw.undoData);
+      // The check runs inside the note write, after pending typing is saved, so
+      // Undo can't overwrite words that hadn't reached the database yet.
+      await inNoteWrite(pw.toolName, pw.undoData, async () => {
+        // Auto-applied edits can be undone at any time, but never over newer changes.
+        if (pw.autoApplied) {
+          const current = await readStateSignature(pw.toolName, pw.undoData).catch(() => null);
+          const verdict = undoVerdict(pw.signatureAfter, current);
+          if (verdict !== "ok") {
+            console.warn("[undo] refused:", verdict, {
+              expectedLines: pw.signatureAfter?.split("\n").length,
+              currentLines:  current?.split("\n").length,
+            });
+            const latest = get().pendingWrites.get(id) ?? pw;
+            _setPendingWrite({ ...latest, undoBlocked: UNDO_BLOCKED_MESSAGE[verdict] });
+            return;
+          }
+        }
 
-      const latest = get().pendingWrites.get(id) ?? pw;
-      _setPendingWrite({ ...latest, status: "undone", undoBlocked: undefined });
+        await dispatchUndo(pw.toolName, pw.undoData);
+
+        const latest = get().pendingWrites.get(id) ?? pw;
+        _setPendingWrite({ ...latest, status: "undone", undoBlocked: undefined });
+      });
     } catch (err) {
       console.error("[confirmationGate] undo failed:", err);
       // Don't change status — let the user retry or accept the state
@@ -993,6 +998,17 @@ async function dispatch(
     default:
       return { success: false, error: `Unknown tool: ${toolName}` };
   }
+}
+
+// ─── Note-content writes ──────────────────────────────────────────────────────
+// Tools that change a note's body go through withNoteWrite; the rest run as is.
+
+function inNoteWrite<T>(toolName: string, data: unknown, run: () => Promise<T>): Promise<T> {
+  const changesBody = NOTE_EDIT_TOOLS.has(toolName)
+    || toolName === "restoreNoteVersion" || toolName === "deleteBlocksInNote";
+  const d = data as { note_id?: string; noteId?: string } | undefined;
+  const noteId = d?.note_id ?? d?.noteId;
+  return changesBody && noteId ? withNoteWrite(noteId, run) : run();
 }
 
 // ─── Undo dispatcher ──────────────────────────────────────────────────────────
