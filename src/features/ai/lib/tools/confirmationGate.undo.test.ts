@@ -1,11 +1,12 @@
 // src/features/ai/lib/tools/confirmationGate.undo.test.ts
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-const { readNoteSignature, undoRewriteNote } = vi.hoisted(() => ({
-  readNoteSignature: vi.fn(),
-  undoRewriteNote:   vi.fn(async () => {}),
+const { readStateSignature, undoRewriteNote, undoUpdateGoal } = vi.hoisted(() => ({
+  readStateSignature: vi.fn(),
+  undoRewriteNote:    vi.fn(async () => {}),
+  undoUpdateGoal:     vi.fn(async () => {}),
 }));
-vi.mock("./writeTools", () => ({ readNoteSignature, undoRewriteNote }));
+vi.mock("./writeTools", () => ({ readStateSignature, undoRewriteNote, undoUpdateGoal }));
 
 import { useConfirmationGate, type PendingWrite } from "./confirmationGate";
 
@@ -21,11 +22,11 @@ function executed(id: string, noteId: string, signatureAfter: string, createdAt:
 const gate = () => useConfirmationGate.getState();
 
 describe("undo of auto-applied edits", () => {
-  beforeEach(() => { gate().clearAll(); readNoteSignature.mockReset(); undoRewriteNote.mockClear(); });
+  beforeEach(() => { gate().clearAll(); readStateSignature.mockReset(); undoRewriteNote.mockClear(); undoUpdateGoal.mockClear(); });
 
   it("undoes long after the edit while the note is unchanged", async () => {
     gate().addPendingWrite(executed("a", "n", "sigA", Date.now() - 3 * 3_600_000)); // 3 hours old, no expiry
-    readNoteSignature.mockResolvedValueOnce("sigA");
+    readStateSignature.mockResolvedValueOnce("sigA");
     await gate().undoWrite("a");
     expect(undoRewriteNote).toHaveBeenCalledTimes(1);
     expect(gate().pendingWrites.get("a")?.status).toBe("undone");
@@ -33,7 +34,7 @@ describe("undo of auto-applied edits", () => {
 
   it("refuses to overwrite newer changes", async () => {
     gate().addPendingWrite(executed("a", "n", "sigA", 1));
-    readNoteSignature.mockResolvedValueOnce("sigA plus the user's own words");
+    readStateSignature.mockResolvedValueOnce("sigA plus the user's own words");
     await gate().undoWrite("a");
     expect(undoRewriteNote).not.toHaveBeenCalled();
     const w = gate().pendingWrites.get("a")!;
@@ -43,7 +44,7 @@ describe("undo of auto-applied edits", () => {
 
   it("refuses when the note is gone", async () => {
     gate().addPendingWrite(executed("a", "n", "sigA", 1));
-    readNoteSignature.mockResolvedValueOnce(null);
+    readStateSignature.mockResolvedValueOnce(null);
     await gate().undoWrite("a");
     expect(undoRewriteNote).not.toHaveBeenCalled();
     expect(gate().pendingWrites.get("a")?.undoBlocked).toContain("no longer exists");
@@ -53,17 +54,39 @@ describe("undo of auto-applied edits", () => {
     gate().addPendingWrite(executed("A", "n", "sigA", 1));
     gate().addPendingWrite(executed("B", "n", "sigB", 2));
 
-    readNoteSignature.mockResolvedValueOnce("sigB"); // note is as B left it, A is buried
+    readStateSignature.mockResolvedValueOnce("sigB"); // note is as B left it, A is buried
     await gate().undoWrite("A");
     expect(undoRewriteNote).not.toHaveBeenCalled();
 
-    readNoteSignature.mockResolvedValueOnce("sigB");
+    readStateSignature.mockResolvedValueOnce("sigB");
     await gate().undoWrite("B");
     expect(gate().pendingWrites.get("B")?.status).toBe("undone");
 
-    readNoteSignature.mockResolvedValueOnce("sigA"); // back to what A left
+    readStateSignature.mockResolvedValueOnce("sigA"); // back to what A left
     await gate().undoWrite("A");
     expect(gate().pendingWrites.get("A")?.status).toBe("undone");
     expect(undoRewriteNote).toHaveBeenCalledTimes(2);
+  });
+
+  it("guards goal edits the same way: undoes when unchanged, refuses when the user edited the goal", async () => {
+    const goalWrite: PendingWrite = {
+      ...executed("g", "n", "title=Exam", 1),
+      toolName: "updateGoal",
+      toolInput: { goal_id: "goal1" },
+      undoData: { goalId: "goal1", originalFields: { title: "Old" } },
+    };
+    gate().addPendingWrite(goalWrite);
+
+    readStateSignature.mockResolvedValueOnce("title=Exam edited by user");
+    await gate().undoWrite("g");
+    expect(undoUpdateGoal).not.toHaveBeenCalled();
+    expect(gate().pendingWrites.get("g")?.undoBlocked).toContain("changed after this edit");
+
+    readStateSignature.mockResolvedValueOnce("title=Exam");
+    await gate().undoWrite("g");
+    expect(undoUpdateGoal).toHaveBeenCalledTimes(1);
+    expect(gate().pendingWrites.get("g")?.status).toBe("undone");
+    // the guard reads the tool's own undo data, not a note id
+    expect(readStateSignature).toHaveBeenCalledWith("updateGoal", { goalId: "goal1", originalFields: { title: "Old" } });
   });
 });

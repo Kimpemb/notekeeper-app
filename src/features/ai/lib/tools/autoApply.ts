@@ -3,12 +3,27 @@
 // Pure helpers for auto-applying reversible note edits. No app imports, so
 // tests stay light. The gate (confirmationGate.ts) and chat.ts use these.
 
-/** Note edits that apply without a card: each can be undone and the previous version is kept. */
-export const AUTO_APPLY_TOOLS: ReadonlySet<string> = new Set([
+/** Note-edit tools. Their Undo guard reads the note's text; the others read the calendar or goal row. */
+export const NOTE_EDIT_TOOLS: ReadonlySet<string> = new Set([
   "appendToNote",
   "insertInNote",
   "replaceInNote",
   "rewriteNote",
+]);
+
+/**
+ * Edits that apply without a card: each can be undone, and Undo refuses if the item
+ * changed since. Deletes, unlinking, bulk unit creation, restores, creates/moves of
+ * notes and the thought graph still ask.
+ */
+export const AUTO_APPLY_TOOLS: ReadonlySet<string> = new Set([
+  ...NOTE_EDIT_TOOLS,
+  "createCalendarEvents",
+  "updateCalendarEvent",
+  "linkNoteToEvent",
+  "createGoal",
+  "updateGoal",
+  "linkNoteToGoal",
 ]);
 
 /** A turn that proposes more writes than this keeps cards for all of them. */
@@ -17,11 +32,44 @@ export const MAX_AUTO_APPLY_WRITES = 5;
 export function shouldAutoApply(args: {
   enabled:       boolean;
   toolName:      string;
-  writesInBatch: number; // every write in this request, including this one
+  writesInBatch: number;   // every write in this request, including this one
+  items?:        number;   // items this one write touches (events, goal + milestones); default 1
+  hasConflicts?: boolean;  // a calendar clash is part of the decision, so it keeps its card
 }): boolean {
   if (!args.enabled) return false;
   if (!AUTO_APPLY_TOOLS.has(args.toolName)) return false;
+  if (args.hasConflicts) return false;
+  if ((args.items ?? 1) > MAX_AUTO_APPLY_WRITES) return false;
   return args.writesInBatch <= MAX_AUTO_APPLY_WRITES;
+}
+
+function asArray(v: unknown): unknown[] {
+  if (Array.isArray(v)) return v;
+  if (typeof v === "string") {
+    try { const p = JSON.parse(v); return Array.isArray(p) ? p : []; } catch { return []; }
+  }
+  return [];
+}
+
+/** How many items one write touches, for the "more than 5 items asks first" rule. */
+export function countAutoApplyItems(toolName: string, toolInput: unknown): number {
+  const input = (toolInput ?? {}) as Record<string, unknown>;
+  if (toolName === "createCalendarEvents") return Math.max(1, asArray(input.events).length);
+  if (toolName === "createGoal") return 1 + asArray(input.milestones).length;
+  return 1;
+}
+
+/** Past-tense label for the chat row, from the card's preview title. */
+export function doneLabel(toolName: string, previewTitle: string): string {
+  if (NOTE_EDIT_TOOLS.has(toolName)) return `Edited \u201c${noteTitleFromPreview(previewTitle)}\u201d`;
+  switch (toolName) {
+    case "createCalendarEvents": return previewTitle.replace(/^Create/, "Added");
+    case "updateCalendarEvent":
+    case "updateGoal":           return previewTitle.replace(/^Update/, "Updated");
+    case "createGoal":           return previewTitle.replace(/^Create/, "Created");
+    case "linkNoteToGoal":       return previewTitle.replace(/^Link/, "Linked");
+    default:                     return previewTitle;
+  }
 }
 
 /** Note title from a preview title like `Write to "Nudge test"`. */

@@ -70,8 +70,8 @@ export interface AppSettings {
   // "Forgotten note" banner. Off by default; while off, nothing runs.
   forgottenNotesEnabled: boolean;
 
-  // AI chat applies note edits straight away (undo and version history stay available).
-  // Off = every edit waits on a confirmation card.
+  // AI chat applies reversible edits (notes, calendar events, goals) straight away; undo stays
+  // available. Off = every edit waits on a confirmation card.
   autoApplyNoteEdits: boolean;
 }
 
@@ -586,8 +586,8 @@ function AISection() {
 
       <SectionTitle>Edits</SectionTitle>
       <Row
-        label="Apply note edits straight away"
-        description="The AI edits a note without asking first. You can undo it, and the previous version stays in version history. Deletes, calendar and goal changes still ask."
+        label="Apply edits straight away"
+        description="The AI edits notes, calendar events and goals without asking first. You can undo each change, and note edits keep the previous version. Deletes, changes touching more than 5 items and calendar clashes still ask."
       >
         <Toggle checked={autoApplyNoteEdits} onChange={(v) => updateSetting("autoApplyNoteEdits", v)} />
       </Row>

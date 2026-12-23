@@ -6,7 +6,7 @@
 
 import { useState } from "react";
 import type { PendingWrite } from "@/features/ai/lib/tools/confirmationGate";
-import { noteTitleFromPreview, parseWriteResultNote, formatAgo } from "@/features/ai/lib/tools/autoApply";
+import { doneLabel, parseWriteResultNote, formatAgo } from "@/features/ai/lib/tools/autoApply";
 
 interface Props {
   write:          PendingWrite;
@@ -18,18 +18,18 @@ interface Props {
 export function AutoAppliedLine({ write, onUndo, onOpenVersions, showTime = false }: Props) {
   const [undoing, setUndoing] = useState(false);
 
-  const title  = noteTitleFromPreview(write.preview.title);
   const noteId = (write.undoData as { noteId?: string } | undefined)?.noteId;
   const { fidelity, warning } = parseWriteResultNote(write.resultNote);
   // Auto-applied edits have no timer; the gate refuses Undo if the note changed since.
   const canUndo = write.status === "executed" && !undoing;
 
   let label: string;
-  if (write.status === "executed")       label = `Edited “${title}”`;
-  else if (write.status === "undone")    label = `Undone: “${title}”`;
-  else if (write.status === "error")     label = `Could not edit “${title}”${write.errorMessage ? `: ${write.errorMessage}` : ""}`;
-  else if (write.status === "cancelled") label = `Skipped “${title}”`;
-  else                                   label = `Editing “${title}”…`;
+  const done = doneLabel(write.toolName, write.preview.title);
+  if (write.status === "executed")       label = done;
+  else if (write.status === "undone")    label = `Undone: ${done}`;
+  else if (write.status === "error")     label = `Could not apply: ${write.preview.title}${write.errorMessage ? ` (${write.errorMessage})` : ""}`;
+  else if (write.status === "cancelled") label = `Skipped: ${write.preview.title}`;
+  else                                   label = `Applying: ${write.preview.title}\u2026`;
 
   async function handleUndo() {
     setUndoing(true);

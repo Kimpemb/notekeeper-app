@@ -2,21 +2,30 @@
 import { describe, it, expect } from "vitest";
 import {
   shouldAutoApply, noteTitleFromPreview, parseWriteResultNote, MAX_AUTO_APPLY_WRITES,
-  undoVerdict, contentSignature, formatAgo,
+  undoVerdict, contentSignature, formatAgo, countAutoApplyItems, doneLabel,
 } from "./autoApply";
 
 describe("shouldAutoApply", () => {
   const on = { enabled: true, writesInBatch: 1 };
-  it("applies the four note-edit tools", () => {
-    for (const toolName of ["appendToNote", "insertInNote", "replaceInNote", "rewriteNote"]) {
+  it("applies note edits, calendar events and goals", () => {
+    for (const toolName of ["appendToNote", "insertInNote", "replaceInNote", "rewriteNote",
+      "createCalendarEvents", "updateCalendarEvent", "linkNoteToEvent", "createGoal", "updateGoal", "linkNoteToGoal"]) {
       expect(shouldAutoApply({ ...on, toolName })).toBe(true);
     }
   });
-  it("keeps cards for deletes, calendar, goals, restores and creates", () => {
-    for (const toolName of ["deleteBlocksInNote", "deleteCalendarEvent", "deleteGoal", "createCalendarEvents",
-      "updateGoal", "updateCalendarEvent", "restoreNoteVersion", "createNote", "moveNote", "createThoughtNode"]) {
+  it("keeps cards for deletes, unlinking, bulk units, restores and notes/thought-graph changes", () => {
+    for (const toolName of ["deleteBlocksInNote", "deleteCalendarEvent", "deleteGoal", "unlinkNoteFromGoal",
+      "createCoverableUnits", "restoreNoteVersion", "createNote", "moveNote", "renameNote", "createThoughtNode"]) {
       expect(shouldAutoApply({ ...on, toolName })).toBe(false);
     }
+  });
+  it("keeps the card when a calendar clash needs a decision", () => {
+    expect(shouldAutoApply({ ...on, toolName: "createCalendarEvents", hasConflicts: true })).toBe(false);
+    expect(shouldAutoApply({ ...on, toolName: "createCalendarEvents", hasConflicts: false })).toBe(true);
+  });
+  it("keeps the card when one write touches more than 5 items", () => {
+    expect(shouldAutoApply({ ...on, toolName: "createCalendarEvents", items: 5 })).toBe(true);
+    expect(shouldAutoApply({ ...on, toolName: "createCalendarEvents", items: 6 })).toBe(false);
   });
   it("respects the setting", () => {
     expect(shouldAutoApply({ enabled: false, toolName: "rewriteNote", writesInBatch: 1 })).toBe(false);
@@ -97,5 +106,29 @@ describe("formatAgo", () => {
     expect(formatAgo(now - 5 * 60_000, now)).toBe("5 min ago");
     expect(formatAgo(now - 3 * 3_600_000, now)).toBe("3 h ago");
     expect(formatAgo(now - 2 * 86_400_000, now)).toBe("2 d ago");
+  });
+});
+
+describe("countAutoApplyItems", () => {
+  it("counts events, whether an array or a JSON string", () => {
+    expect(countAutoApplyItems("createCalendarEvents", { events: [{}, {}, {}] })).toBe(3);
+    expect(countAutoApplyItems("createCalendarEvents", { events: JSON.stringify([{}, {}]) })).toBe(2);
+    expect(countAutoApplyItems("createCalendarEvents", { events: "not json" })).toBe(1);
+  });
+  it("counts a goal plus its milestones", () => {
+    expect(countAutoApplyItems("createGoal", { title: "g" })).toBe(1);
+    expect(countAutoApplyItems("createGoal", { milestones: JSON.stringify([{}, {}, {}, {}, {}]) })).toBe(6);
+  });
+  it("counts other writes as one", () => expect(countAutoApplyItems("updateGoal", {})).toBe(1));
+});
+
+describe("doneLabel", () => {
+  it("words each kind of change in the past tense", () => {
+    expect(doneLabel("rewriteNote", 'Rewrite "Nudge test"')).toBe("Edited \u201cNudge test\u201d");
+    expect(doneLabel("createCalendarEvents", "Create 3 calendar events")).toBe("Added 3 calendar events");
+    expect(doneLabel("updateGoal", 'Update "Exam prep"')).toBe('Updated "Exam prep"');
+    expect(doneLabel("createGoal", 'Create goal "Learn Rust"')).toBe('Created goal "Learn Rust"');
+    expect(doneLabel("linkNoteToGoal", 'Link "A" to goal "B"')).toBe('Linked "A" to goal "B"');
+    expect(doneLabel("somethingElse", "Whatever")).toBe("Whatever");
   });
 });
