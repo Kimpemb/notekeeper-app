@@ -144,7 +144,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: "listNoteVersions",
     description:
-      "List the saved version history of one note, newest first. Each entry has version_id, saved_at, saved_ago, saved_day, chars and first_line. " +
+      "List the saved version history of one note, newest first. Each entry has version_id, saved_at, saved_ago, saved_day, chars, first_line and differs_from_current; a version that holds the note just before an AI edit from this session also has before_ai_edit_at, and likely_before_last_ai_edit names the best match for 'before your last edit'. " +
       "Use for 'what did this note look like before', 'undo that rewrite', 'show earlier versions'. " +
       "Only the newest 50 versions are kept. Sorting and dates are computed by code; use them as given.",
     input_schema: {

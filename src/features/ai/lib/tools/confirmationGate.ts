@@ -99,7 +99,8 @@ import {
   type UnlinkNoteFromGoalUndoData,
 } from "./writeTools";
 import type { CalendarConflict } from "./writeTools";
-import { undoVerdict, UNDO_BLOCKED_MESSAGE } from "./autoApply";
+import { undoVerdict, UNDO_BLOCKED_MESSAGE, NOTE_EDIT_TOOLS } from "./autoApply";
+import { recordAiEdit } from "./aiEditLog";
 import { packUnitsIntoSessionsSorted } from "@/features/scheduler/lib/coveragePacker";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -226,6 +227,7 @@ export const useConfirmationGate = create<ConfirmationGateState>((set, get) => (
     try {
       console.log("[confirmWrite] FULL toolInput:", pw.toolInput);
       console.log("[confirmWrite] dispatching:", pw.toolName, JSON.stringify(pw.toolInput).slice(0, 300));
+      const startedAt = Date.now(); // before the write, so the state it produces sorts after this moment
       const result = await dispatch(pw.toolName, pw.toolInput);
       console.log("[confirmWrite] result:", JSON.stringify(result).slice(0, 300));
 
@@ -238,6 +240,12 @@ export const useConfirmationGate = create<ConfirmationGateState>((set, get) => (
         _pendingResolvers.get(id)?.("cancelled");
         _pendingResolvers.delete(id);
         return;
+      }
+
+      // Remember when this AI edit started, so "the version from before it" can be found later.
+      if (NOTE_EDIT_TOOLS.has(pw.toolName) || pw.toolName === "restoreNoteVersion") {
+        const nid = (result.undoData as { noteId?: string } | undefined)?.noteId;
+        if (nid) recordAiEdit(nid, startedAt);
       }
 
       // Auto-applied note edits have no 60-second window: Undo stays available while the
@@ -454,6 +462,7 @@ export function buildWritePreview(
   noteTitleMap: Map<string, string>,   // noteId → title, pre-fetched by chat.ts
   conflicts?: CalendarConflict[],
   deletedBlocksText?: string,          // pre-fetched real content for deleteBlocksInNote
+  restoreSummary?: string,             // pre-fetched "saved when, how big, what differs" for restoreNoteVersion
 ): WritePreview {
   switch (toolName) {
 
@@ -523,8 +532,10 @@ export function buildWritePreview(
       const title  = noteTitleMap.get(noteId) ?? noteId;
       return {
         title:         `Restore earlier version of "${title}"`,
-        description:   "The current content is saved as a new version first, so this can be undone.",
-        ...truncateContent(`Restore version ${String(toolInput.version_id ?? "").slice(0, 8)}`),
+        description:   restoreSummary
+          ? `${restoreSummary} The current content is saved as a new version first, so this can be undone.`
+          : "The current content is saved as a new version first, so this can be undone.",
+        ...truncateContent(restoreSummary ?? `Restore version ${String(toolInput.version_id ?? "").slice(0, 8)}`),
         isDestructive: false,
         isBatch:       false,
       };

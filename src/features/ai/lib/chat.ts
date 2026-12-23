@@ -1967,6 +1967,7 @@ import {
   executeGetRecentNotes,
   executeListNoteVersions,
   executeGetNoteVersion,
+  describeRestoreTarget,
   executeGetThoughtGraph,
   executeGetThoughtNodes,
   executeOpenNote,
@@ -2103,7 +2104,7 @@ RULES:
 - This applies with equal force to createCalendarEvents: never say "Done!", "Created", or describe events as existing on the calendar unless you have already called createCalendarEvents in this exact turn or a prior turn and seen its result. If you determine you need to create multiple events (e.g. a "daily this week" request), you MUST actually call createCalendarEvents with the full events array — do not narrate the creation as if it happened.
 - If the user says a change didn't happen or was incomplete, call getNote to re-read the current state, then call the appropriate write tool again.
 - To rewrite, reformat, reorganise or clean up a WHOLE note, read it once (getCurrentNote or getNote), then call rewriteNote ONCE with the complete new body. Never split a rewrite into many replaceInNote/insertInNote calls: it floods the user's version history and makes undo hard. Do not ask permission to rewrite; the card and version history cover it. Keep every sub-page/dataview/blockref comment line from the read.
-- For 'what did this note look like before' or 'undo that', use listNoteVersions, getNoteVersion and restoreNoteVersion.
+- For 'what did this note look like before', 'undo that' or 'restore the version from before the rewrite', call listNoteVersions (then getNoteVersion if you need to check a version's content) and restoreNoteVersion. Only use a version_id that listNoteVersions returned in this chat: never write, guess or shorten an id from memory. If the user names a time or describes a version, match it against saved_at and differs_from_current. If they mean 'before your last edit' and listNoteVersions gives likely_before_last_ai_edit, restore that one and say which it is (when it was saved, its size, what differs). If several versions could match, or none is marked, list up to 3 candidates (saved_ago, chars, differs_from_current) and ask which one, once; then act on the answer. A restore always waits on a card that names the version.
 - replaceInNote targets a node by block_id, not by content string. Always call getNote first and read the 'nodes' array to find the block_id of what you want to replace. Never guess or construct a block_id.
 - When the user confirms or approves in chat (e.g. "yes", "do it", "go ahead", "create it") AFTER YOU have already called a write tool in this conversation and a card is showing: do NOT call the write tool again — tell the user to click Apply on the card.
 - If you asked a question in plain text (e.g. flagging a conflict, asking which time slot, asking for clarification) WITHOUT calling a write tool, and the user then responds "yes" / "go ahead" / confirms: this is the user answering your question, not confirming a card. There is no card yet. You MUST now call the write tool — this is your first opportunity to propose the write. Never tell the user to click Apply when you have not yet called the write tool in this conversation.`;
@@ -2288,6 +2289,15 @@ console.log("[toolLoop] tool_use blocks found:", response.content.filter((b) => 
               conflicts = await detectMilestoneConflicts(toolInput);
             }
 
+            // Pre-fetch which version a restore would bring back, so the card can name it
+            let restoreSummary: string | undefined;
+            if (toolName === "restoreNoteVersion") {
+              restoreSummary = await describeRestoreTarget(
+                String(toolInput.note_id ?? ""),
+                String(toolInput.version_id ?? ""),
+              );
+            }
+
             // Pre-fetch real content for deleteBlocksInNote's preview
             let deletedBlocksText: string | undefined;
             if (toolName === "deleteBlocksInNote") {
@@ -2317,7 +2327,7 @@ if (existingPending) {
   continue;
 }
 
-const preview = buildWritePreview(toolName, toolInput, noteTitleMap, conflicts, deletedBlocksText);
+const preview = buildWritePreview(toolName, toolInput, noteTitleMap, conflicts, deletedBlocksText, restoreSummary);
 
 const pendingWrite: PendingWrite = {
               id:                  crypto.randomUUID(),

@@ -25,6 +25,9 @@ import type { Note }                            from "@/types";
 import type { GoalStatusFilter }                from "@/features/goals/db/goalQueries";
 import type { LayerKey }                        from "@/features/calendar/db/calendarQueries";
 import { prosemirrorBodyToMarkdown }            from "@/lib/exporters/markdown";
+import { fingerprintDoc }                       from "@/features/ai/lib/tools/noteFidelity";
+import { getAiEditTimes }                       from "@/features/ai/lib/tools/aiEditLog";
+import { describeVersionDifference, tagVersionsBeforeAiEdits } from "@/features/ai/lib/tools/versionCandidates";
 import { selectRecent, notePath, firstLine, timeAgo, dayLabel, clampLimit, type RecentRow } from "@/features/ai/lib/tools/recentNotes";
 import {
   getOrCreateThoughtGraphForEpisode,
@@ -658,12 +661,17 @@ export async function executeListNoteVersions(input: {
     const { getDb } = await import("@/features/notes/db/client");
     const db = await getDb();
     const limit = clampLimit(input.limit ?? 20);
-    const rows = await db.select<{ id: string; created_at: number; plaintext: string | null }[]>(
-      `SELECT id, created_at, plaintext FROM note_versions
+    const rows = await db.select<{ id: string; created_at: number; plaintext: string | null; content: string | null }[]>(
+      `SELECT id, created_at, plaintext, content FROM note_versions
        WHERE note_id = $1 ORDER BY created_at DESC LIMIT $2`,
       [note.id, limit],
     );
     const now = Date.now();
+
+    const currentFp = fingerprintDoc(safeParse(note.content));
+    const aiEdits   = getAiEditTimes(note.id);
+    const tagged    = tagVersionsBeforeAiEdits(rows, aiEdits);
+
     return {
       success: true,
       data: {
@@ -671,9 +679,17 @@ export async function executeListNoteVersions(input: {
         title:      note.title,
         edited_ago: timeAgo(note.updated_at, now),
         count:      rows.length,
+        ai_edits_this_session:     aiEdits.length,
+        likely_before_last_ai_edit: tagged.latestId,
         note:
           "Newest first. Each version is the content as it stood before a later edit; saved_at is when " +
           "that content was last edited. Only the newest 50 versions are kept. " +
+          "differs_from_current says how the version differs from the note right now. " +
+          "before_ai_edit_at marks the version that holds the note just before an AI edit made in this app session. " +
+          "To restore 'the version from before the rewrite / your last edit': if likely_before_last_ai_edit is set, " +
+          "use that version and tell the user which one it is (saved time, chars, what differs). If it is null, or the " +
+          "request could match several versions, show up to 3 candidates and ask which one, once. " +
+          "Only use version_id values from this list. " +
           "Use getNoteVersion to read one and restoreNoteVersion to bring one back.",
         versions: rows.map((v) => ({
           version_id: v.id,
@@ -682,11 +698,41 @@ export async function executeListNoteVersions(input: {
           saved_day:  dayLabel(v.created_at, now),
           chars:      (v.plaintext ?? "").length,
           first_line: firstLine(v.plaintext),
+          differs_from_current: describeVersionDifference(fingerprintDoc(safeParse(v.content)), currentFp),
+          ...(tagged.byVersion.has(v.id)
+            ? { before_ai_edit_at: (tagged.byVersion.get(v.id) ?? []).map((t) => new Date(t).toISOString()) }
+            : {}),
         })),
       },
     };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+function safeParse(json: string | null | undefined): unknown {
+  try { return json ? JSON.parse(json) : null; } catch { return null; }
+}
+
+/** One-line description of a version about to be restored, for the confirmation card. */
+export async function describeRestoreTarget(noteAnyId: string, versionAnyId: string): Promise<string | undefined> {
+  try {
+    const note = await findVisibleNote(String(noteAnyId ?? ""));
+    const wanted = String(versionAnyId ?? "").replace(/[^0-9a-fA-F]/g, "");
+    if (!note || wanted.length < 6) return undefined;
+    const { getDb } = await import("@/features/notes/db/client");
+    const db = await getDb();
+    const rows = await db.select<{ created_at: number; plaintext: string | null; content: string | null }[]>(
+      `SELECT created_at, plaintext, content FROM note_versions WHERE note_id = $1 AND id LIKE $2 LIMIT 2`,
+      [note.id, wanted + "%"],
+    );
+    if (rows.length !== 1) return undefined;
+    const v = rows[0];
+    const when = new Date(v.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const diff = describeVersionDifference(fingerprintDoc(safeParse(v.content)), fingerprintDoc(safeParse(note.content)));
+    return `Version saved ${when} (${(v.plaintext ?? "").length} characters). Compared with the note now: ${diff}.`;
+  } catch {
+    return undefined;
   }
 }
 
