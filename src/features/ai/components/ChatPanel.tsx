@@ -656,8 +656,12 @@ useEffect(() => {
     }
   }, [messages, streamingId]);
 
+  // Retry re-runs a reply wherever it sits in the chat, so it must not move the view.
+  const skipSendScrollRef = useRef(false)
+
   useEffect(() => {
     if (!streamingId) return
+    if (skipSendScrollRef.current) { skipSendScrollRef.current = false; return }
     // A new send always scrolls to the bottom, even if the new bubbles pushed us past 100px.
     const t = setTimeout(() => {
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
@@ -1246,6 +1250,11 @@ const handleRetry = useCallback(async (userMessageId?: string, userMessageConten
   if (!targetUser) return
 
   const targetContent = userMessageContent ?? targetUser.content
+
+  // Stay where the user is looking. The flag clears itself after the streaming effect has
+  // run, and the timeout makes sure it can never swallow a later normal send.
+  skipSendScrollRef.current = true
+  setTimeout(() => { skipSendScrollRef.current = false }, 1000)
 
   // Find the assistant message that directly follows THIS user message
   const targetUserIndex = currentMessages.findIndex((m) => m.id === targetUser.id)
