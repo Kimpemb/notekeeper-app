@@ -468,6 +468,7 @@ export function buildWritePreview(
   conflicts?: CalendarConflict[],
   deletedBlocksText?: string,          // pre-fetched real content for deleteBlocksInNote
   restoreSummary?: string,             // pre-fetched "saved when, how big, what differs" for restoreNoteVersion
+  anchorText?: string,                 // pre-fetched text of the block insertInNote goes after
 ): WritePreview {
   switch (toolName) {
 
@@ -494,8 +495,8 @@ export function buildWritePreview(
       const description  = toolInput.at_start === true
         ? "Inserting at the top of the note"
         : afterBlock
-        ? `Inserting after block ${afterBlock}`
-        : "Inserting at end of note (no anchor block provided)";
+        ? anchorText ? `Inserting after \u201c${anchorText}\u201d` : "Inserting after a chosen block"
+        : "No position given";
       return {
         title:         `Write to "${title}"`,
         description,

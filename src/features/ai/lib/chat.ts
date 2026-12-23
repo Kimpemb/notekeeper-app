@@ -2327,7 +2327,14 @@ if (existingPending) {
   continue;
 }
 
-const preview = buildWritePreview(toolName, toolInput, noteTitleMap, conflicts, deletedBlocksText, restoreSummary);
+let anchorText: string | undefined;
+if (toolName === "insertInNote" && toolInput.after_block_id) {
+  const block = toolInput.after_block_id as string;
+  const text = (await fetchDeletedBlocksPreview(toolInput.note_id as string, block, block))?.replace(/\s+/g, " ").trim();
+  if (text) anchorText = text.length > 60 ? `${text.slice(0, 60)}…` : text;
+}
+
+const preview = buildWritePreview(toolName, toolInput, noteTitleMap, conflicts, deletedBlocksText, restoreSummary, anchorText);
 
 const pendingWrite: PendingWrite = {
               id:                  crypto.randomUUID(),

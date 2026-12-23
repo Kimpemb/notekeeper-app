@@ -33,10 +33,12 @@ describe("executeInsertInNote position", () => {
     expect(r.insertedViaFallback).toBe(false);
   });
 
-  it("reports the fallback when no position is given", async () => {
+  it("writes nothing when no position or an unknown block is given", async () => {
     const executeInsertInNote = await load();
-    const r = await executeInsertInNote({ note_id: "n", content: "# Alpha" });
-    expect(savedTypes()).toEqual(["First", "Alpha"]);
-    expect(r.insertedViaFallback).toBe(true);
+    for (const at of [{}, { after_block_id: "nope" }]) {
+      const r = await executeInsertInNote({ note_id: "n", content: "# Alpha", ...at });
+      expect(r.success).toBe(false);
+    }
+    expect(updateNote).not.toHaveBeenCalled();
   });
 });

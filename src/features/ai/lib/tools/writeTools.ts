@@ -70,6 +70,7 @@ import {
 } from "@/features/graph/db/thoughtGraphQueries";
 import { resolveActiveThoughtGraphId, resolveNoteIdPrefix } from "./readTools";
 import { assembleRewrite } from "./rewriteNote";
+import { fitToTarget } from "./placement";
 import { fingerprintDoc, compareFingerprints } from "./noteFidelity";
 import { contentSignature, NOTE_EDIT_TOOLS } from "./autoApply";
 // ─── Block-ID backfill for tool-generated nodes ──────────────────────────────
@@ -298,14 +299,12 @@ export async function executeInsertInNote(
       return { success: false, error: `Note ${input.note_id} not found.` };
     }
 
+    if (!input.at_start && !input.after_block_id) {
+      return { success: false, error: "no_position: set at_start or after_block_id. To add at the end, call appendToNote and tell the user." };
+    }
+
     const originalContent   = note.content ?? JSON.stringify({ type: "doc", content: [] });
     const originalPlaintext = note.plaintext ?? "";
-    let insertedViaFallback = false;
-
-    // Resolution: fallback — append to end if no anchor block_id supplied
-    if (!input.at_start && !input.after_block_id) {
-      insertedViaFallback = true;
-    }
 
     // Operate at JSON level to preserve custom nodes. Convert only the new
     // content through markdownToDoc, then splice into the existing doc JSON
@@ -314,7 +313,7 @@ export async function executeInsertInNote(
     try {
       doc = note.content ? JSON.parse(note.content) : { type: "doc", content: [] };
     } catch {
-      doc = { type: "doc", content: [] };
+      return { success: false, error: "The note's content could not be read, so nothing was changed." };
     }
     if (!Array.isArray(doc.content)) doc.content = [];
 
@@ -325,23 +324,18 @@ export async function executeInsertInNote(
 
     if (input.at_start) {
       mergedDoc = { ...doc, content: [...newNodes, ...doc.content] };
-    } else if (insertedViaFallback) {
-      // Append to end
-      mergedDoc = { ...doc, content: [...doc.content, ...newNodes] };
     } else {
-      // Insert immediately after the block matching after_block_id. If the
-      // block_id doesn't exist in the note (stale id, model error), this
-      // falls back to append and reports found: false — surface that as
-      // insertedViaFallback so the confirmation card and model response are
-      // honest about what happened, instead of silently appending while
-      // claiming a precise insertion.
+      const fit = fitToTarget(doc, input.after_block_id!, newNodes);
+      if ("error" in fit) return { success: false, error: fit.error };
       const { newDoc, found } = insertNodesAfterBlockId(
         doc as { type: string; content: unknown[] },
         input.after_block_id!,
-        newNodes
+        fit.nodes
       );
+      if (!found) {
+        return { success: false, error: `block_not_found: No node with block_id "${input.after_block_id}" found in note. Call getNote to refresh the node list and try again.` };
+      }
       mergedDoc = newDoc;
-      if (!found) insertedViaFallback = true;
     }
 
     const contentJson = JSON.stringify(mergedDoc);
@@ -358,7 +352,7 @@ export async function executeInsertInNote(
       success:              true,
       noteId:               note.id,
       noteTitle:            note.title,
-      insertedViaFallback,
+      insertedViaFallback:  false,
       undoData:             { noteId: note.id, originalContent, originalPlaintext } satisfies InsertInNoteUndoData,
     };
   } catch (err) {
@@ -418,10 +412,12 @@ export async function executeReplaceInNote(
     // Find the node by block_id — walk the full tree recursively
     const replacementNodes = (markdownToDoc(input.new_content) as { content?: unknown[] }).content ?? [];
     backfillBlockIds(replacementNodes);
+    const fit = fitToTarget(doc, input.block_id, replacementNodes);
+    if ("error" in fit) return { success: false, error: fit.error };
     const { newDoc, found } = replaceNodeByBlockId(
       doc as { type: string; content: unknown[] },
       input.block_id,
-      replacementNodes
+      fit.nodes
     );
 
     if (!found) {
