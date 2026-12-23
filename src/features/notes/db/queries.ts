@@ -2922,6 +2922,18 @@ export async function getNoteBlocksText(noteId: string): Promise<string> {
     .join("\n\n");
 }
 
+/** A PDF's extracted text, one entry per page that has any. */
+export async function getPdfPages(noteId: string): Promise<{ page: number; text: string }[]> {
+  const db = await getDb();
+  return db.select<{ page: number; text: string }[]>(
+    `SELECT chunk_index + 1 AS page, plaintext AS text
+     FROM note_blocks
+     WHERE note_id = $1 AND source_type = 'pdf'
+     ORDER BY chunk_index ASC`,
+    [noteId]
+  );
+}
+
 // ─── Rolling conversation summary ────────────────────────────────────────────
 
 export interface ConversationSummaryRow {

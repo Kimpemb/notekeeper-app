@@ -55,6 +55,9 @@ async function importPDFFromPath(
     }
   }
 
+  // pdfjs takes ownership of a buffer it is given (it ends up empty here), so
+  // every read gets its own copy and the size is noted first.
+  const fileSize = bytes.length
   const arrayBuffer = bytes.buffer
 
   let pageCount = 0
@@ -71,7 +74,7 @@ async function importPDFFromPath(
 
     let doc: Awaited<ReturnType<typeof pdfjs.getDocument>>["promise"] extends Promise<infer T> ? T : never
     try {
-      doc = await pdfjs.getDocument({ data: arrayBuffer }).promise
+      doc = await pdfjs.getDocument({ data: arrayBuffer.slice(0) }).promise
     } catch (e) {
       const msg = String(e)
       if (msg.toLowerCase().includes("password")) {
@@ -108,7 +111,7 @@ async function importPDFFromPath(
     pageCount,
     originalName,
     importedAt: Date.now(),
-    fileSize: bytes.length,
+    fileSize,
   }
 
   const note = await useNoteStore.getState().createNote({

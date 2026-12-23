@@ -7,6 +7,7 @@ export interface NoteSourceMeta {
   importedAt:   number
   originalName: string
   fileSize:     number
+  textStatus?:  "ok" | "needs_ocr" | "failed"  // PDFs: set after extraction
 }
 
 export interface Note {

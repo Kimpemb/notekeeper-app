@@ -7,7 +7,7 @@
 // Also exports classifyActionIntent, which routes messages to the tool loop
 // vs the existing RAG pipeline.
 
-import { getNoteById as dbGetNoteById, searchNotes, getNoteBlocksText, getOpenEpisode } from "@/features/notes/db/queries";
+import { getNoteById as dbGetNoteById, searchNotes, getNoteBlocksText, getPdfPages, getOpenEpisode } from "@/features/notes/db/queries";
 import { isAIHidden } from "@/features/notes/lib/aiHidden";
 import { notCopySql } from "@/features/sharing/lib/copyHidden";
 
@@ -26,6 +26,7 @@ import type { GoalStatusFilter }                from "@/features/goals/db/goalQu
 import type { LayerKey }                        from "@/features/calendar/db/calendarQueries";
 import { prosemirrorBodyToMarkdown }            from "@/lib/exporters/markdown";
 import { fingerprintDoc }                       from "@/features/ai/lib/tools/noteFidelity";
+import { formatPdfRead }                        from "@/features/importer/lib/pdfText";
 import { getAiEditTimes }                       from "@/features/ai/lib/tools/aiEditLog";
 import { describeVersionDifference, tagVersionsBeforeAiEdits } from "@/features/ai/lib/tools/versionCandidates";
 import { selectRecent, notePath, firstLine, timeAgo, dayLabel, clampLimit, type RecentRow } from "@/features/ai/lib/tools/recentNotes";
@@ -225,10 +226,18 @@ function buildNodeIndex(contentJson: string | null | undefined): NodeIndexEntry[
   return entries;
 }
 
-async function noteToReadShape(note: Note) {
+async function readPdfContent(note: Note, fromPage?: number): Promise<string> {
+  let meta = {};
+  try { meta = JSON.parse(note.source_meta ?? "{}") ?? {}; } catch { /* no metadata */ }
+  return formatPdfRead(await getPdfPages(note.id), meta, fromPage);
+}
+
+async function noteToReadShape(note: Note, fromPage?: number) {
   const renderedContent = prosemirrorBodyToMarkdown(note.content ?? "");
   const content = renderedContent.trim()
     ? renderedContent
+    : note.source_type === "pdf"
+    ? await readPdfContent(note, fromPage)
     : await getNoteBlocksText(note.id);
 
   return {
@@ -279,6 +288,7 @@ export async function resolveNoteIdPrefix(id: string): Promise<string | null> {
 export async function executeGetNote(input: {
   title?: string;
   id?:    string;
+  from_page?: number;
 }): Promise<ReadToolResult> {
   try {
     // ID takes precedence
@@ -291,7 +301,7 @@ export async function executeGetNote(input: {
       if (!note || note.deleted_at !== null) {
         return { success: false, error: `Note with id "${input.id}" not found.` };
       }
-      return { success: true, data: await noteToReadShape(note) };
+      return { success: true, data: await noteToReadShape(note, input.from_page) };
     }
 
    if (input.title) {
@@ -313,7 +323,7 @@ export async function executeGetNote(input: {
       if (note.rag_excluded === 1) {
         return { success: false, error: `Note "${note.title}" is excluded from AI access (.env).` };
       }
-      return { success: true, data: await noteToReadShape(note) };
+      return { success: true, data: await noteToReadShape(note, input.from_page) };
     }
 
     return { success: false, error: "Provide either a note title or id." };

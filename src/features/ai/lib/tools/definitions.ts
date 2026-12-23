@@ -23,12 +23,15 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     description:
       "Retrieve a note's full content by title or ID. " +
       "Call this before proposing any write to a named note. " +
-      "Prefer title when the user names a note; prefer id when you already have it.",
+      "Prefer title when the user names a note; prefer id when you already have it. " +
+      "A long PDF comes back a few pages at a time: the content says which pages, and from_page reads further. " +
+      "Never describe pages you have not been shown. If it says there is no readable text, tell the user that.",
     input_schema: {
       type: "object",
       properties: {
         title: { type: "string", description: "Note title to search for (case-insensitive prefix match)." },
         id:    { type: "string", description: "Exact note UUID. Takes precedence over title if both supplied." },
+        from_page: { type: "number", description: "PDFs only: the page to start reading from." },
       },
       required: [],
     },

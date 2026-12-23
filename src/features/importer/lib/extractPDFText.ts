@@ -3,6 +3,20 @@
 // Extracts text from a PDF file page by page and inserts into note_blocks
 // so the RAG indexer can embed and search it.
 
+import { classifyPdfText, type PdfTextStatus } from "./pdfText"
+
+async function setPdfTextStatus(noteId: string, textStatus: PdfTextStatus): Promise<void> {
+  const { getDb } = await import("@/features/notes/db/client")
+  const db = await getDb()
+  const rows = await db.select<{ source_meta: string | null }[]>(
+    `SELECT source_meta FROM notes WHERE id = $1`, [noteId]
+  )
+  let meta: Record<string, unknown> = {}
+  try { meta = JSON.parse(rows[0]?.source_meta ?? "{}") ?? {} } catch { /* rebuilt below */ }
+  await db.execute(`UPDATE notes SET source_meta = $1 WHERE id = $2`,
+    [JSON.stringify({ ...meta, textStatus }), noteId])
+}
+
 export async function extractAndIndexPDF(
   noteId:      string,
   arrayBuffer: ArrayBuffer,
@@ -25,6 +39,9 @@ export async function extractAndIndexPDF(
     const db = await getDb()
     const now = Date.now()
 
+    let totalChars = 0
+    let textPages = 0
+
     for (let i = 1; i <= total; i++) {
       const page    = await pdf.getPage(i)
       const content = await page.getTextContent()
@@ -36,6 +53,8 @@ export async function extractAndIndexPDF(
         .trim()
 
       if (!pageText) continue
+      totalChars += pageText.length
+      textPages++
 
       const blockId     = crypto.randomUUID()
       const contentHash = await hashText(pageText)
@@ -62,7 +81,10 @@ export async function extractAndIndexPDF(
     }
 
     pdf.cleanup()
-    console.log("[extractPDFText] extraction complete, enqueuing for indexing")
+    const status = classifyPdfText(totalChars, total)
+    await setPdfTextStatus(noteId, status)
+    console.log(`[extractPDFText] ${textPages} of ${total} pages have text (${status})`)
+    if (textPages === 0) return
 
     const { enqueueEmbeddingJobs } = await import("@/features/notes/db/queries")
     const blocks = await db.select<{ block_id: string }[]>(
@@ -74,6 +96,7 @@ export async function extractAndIndexPDF(
   } catch (err) {
     // Non-fatal — PDF is still viewable, just won't be RAG-searchable
     console.warn("[extractPDFText] extraction failed:", err)
+    await setPdfTextStatus(noteId, "failed").catch(() => {})
   }
 }
 
@@ -87,68 +110,49 @@ async function hashText(text: string): Promise<string> {
     .slice(0, 32)
 }
 
+// Gives every PDF a text status. PDFs that already have blocks are judged from
+// them; the rest are read from disk and extracted.
 export async function backfillPdfBlocks(): Promise<void> {
   const { getDb } = await import("@/features/notes/db/client")
   const db = await getDb()
 
-  const allPdfs = await db.select<{ id: string; source_file: string }[]>(
-    `SELECT n.id, n.source_file
+  const pdfs = await db.select<{ id: string; source_file: string; source_meta: string | null; chars: number; blocks: number }[]>(
+    `SELECT n.id, n.source_file, n.source_meta,
+            COALESCE(SUM(LENGTH(nb.plaintext)), 0) AS chars,
+            COUNT(nb.block_id) AS blocks
      FROM notes n
+     LEFT JOIN note_blocks nb ON nb.note_id = n.id AND nb.source_type = 'pdf'
      WHERE n.source_type = 'pdf'
        AND n.deleted_at IS NULL
        AND n.source_file IS NOT NULL
-       AND NOT EXISTS (
-         SELECT 1 FROM note_blocks nb
-         WHERE nb.note_id = n.id AND nb.source_type = 'pdf'
-       )`
+     GROUP BY n.id`
   )
 
-  // PDFs with no extractable text (scans, missing files) never gain blocks,
-  // so they would be re-read from disk on every launch. Remember attempts.
-  const { getSetting, setSetting } = await import("@/features/notes/db/queries")
-  const triedKey = "backfill_pdf_tried_v1"
-  let tried = new Set<string>()
-  try {
-    const raw = await getSetting(triedKey)
-    tried = new Set(raw ? (JSON.parse(raw) as string[]) : [])
-  } catch {
-    tried = new Set()
-  }
-  const pdfs = allPdfs.filter((p) => !tried.has(p.id))
+  const unchecked = pdfs.flatMap((p) => {
+    let meta: { textStatus?: string; pageCount?: number } = {}
+    try { meta = JSON.parse(p.source_meta ?? "{}") ?? {} } catch { /* treated as unchecked */ }
+    return meta.textStatus ? [] : [{ ...p, pageCount: meta.pageCount ?? p.blocks }]
+  })
+  if (unchecked.length === 0) return
+  console.log(`[backfillPdfBlocks] checking ${unchecked.length} PDFs`)
 
-  if (pdfs.length === 0) {
-    console.log(`[backfillPdfBlocks] no unindexed PDFs (${allPdfs.length} already tried)`)
-    return
-  }
+  const { invoke } = await import("@tauri-apps/api/core")
+  const { getAppDataDir } = await import("@/lib/tauri/fs")
+  const appDataDir = await getAppDataDir()
+  const sep = appDataDir.includes("\\") ? "\\" : "/"
 
-  console.log(`[backfillPdfBlocks] ${pdfs.length} unindexed PDFs found (${allPdfs.length - pdfs.length} skipped, already tried)`)
-
-const { invoke } = await import("@tauri-apps/api/core")
-const { getAppDataDir } = await import("@/lib/tauri/fs")
-const appDataDir = await getAppDataDir()
-const sep = appDataDir.includes("\\") ? "\\" : "/"
-const attachmentsDir = `${appDataDir}${sep}attachments`
-
-for (const { id, source_file } of pdfs) {
-  try {
-    const fullPath = `${attachmentsDir}${sep}${source_file}`
-    const data = await invoke<ArrayBuffer>("read_file_bytes", { path: fullPath })
-    await extractAndIndexPDF(id, data)
-
-      const newBlocks = await db.select<{ block_id: string }[]>(
-        `SELECT block_id FROM note_blocks WHERE note_id = $1`,
-        [id]
-      )
-      const { enqueueEmbeddingJobs } = await import("@/features/notes/db/queries")
-      await enqueueEmbeddingJobs(newBlocks.map(b => ({ blockId: b.block_id, noteId: id })))
-
-      console.log(`[backfillPdfBlocks] indexed: ${source_file}`)
+  for (const { id, source_file, chars, blocks, pageCount } of unchecked) {
+    try {
+      if (blocks > 0) {
+        await setPdfTextStatus(id, classifyPdfText(chars, pageCount))
+        continue
+      }
+      // A file that can't be read gets no status, so it is tried again next launch.
+      const path = `${appDataDir}${sep}attachments${sep}${source_file}`
+      const data = await invoke<ArrayBuffer>("read_file_bytes", { path })
+      await extractAndIndexPDF(id, data)
     } catch (err) {
       console.warn(`[backfillPdfBlocks] skipped ${source_file}:`, err)
     }
-    tried.add(id)
-    await setSetting(triedKey, JSON.stringify([...tried]))
   }
-
-  console.log("[backfillPdfBlocks] complete")
 }
