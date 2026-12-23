@@ -1263,6 +1263,8 @@ const handleRetry = useCallback(async (userMessageId?: string, userMessageConten
   if (directAssistant) {
     // Reuse existing assistant message directly below the user message
     targetAssistantId = directAssistant.id
+    // The first attempt's rows and cards must not show under the new reply.
+    useConfirmationGate.getState().detachWritesFromMessage(directAssistant.id)
     setStreamingId(directAssistant.id)
     // CRITICAL FIX: Clear the content directly in the store, not via setMessageContent which might batch
     useChatSessionStore.setState((s) => {

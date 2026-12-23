@@ -46,3 +46,24 @@ describe("auto-apply setting in the gate", () => {
     useConfirmationGate.getState().setAutoApplyNoteEdits(true);
   });
 });
+
+describe("detachWritesFromMessage (retry)", () => {
+  beforeEach(() => useConfirmationGate.getState().clearAll());
+
+  it("cancels waiting cards and moves finished writes off the message", () => {
+    const g = () => useConfirmationGate.getState();
+    g().addPendingWrite({ ...write("p", "pending"), assistantMessageId: "m1" });
+    g().addPendingWrite({ ...write("e", "executed"), assistantMessageId: "m1" });
+    g().addPendingWrite({ ...write("u", "undone"), assistantMessageId: "m1" });
+    g().addPendingWrite({ ...write("other", "executed"), assistantMessageId: "m2" });
+
+    g().detachWritesFromMessage("m1");
+
+    expect(g().pendingWrites.get("p")?.status).toBe("cancelled");
+    expect(g().pendingWrites.get("e")?.status).toBe("executed"); // still undoable
+    expect(g().pendingWrites.get("e")?.assistantMessageId).not.toBe("m1");
+    expect(g().pendingWrites.get("u")?.assistantMessageId).not.toBe("m1");
+    expect(g().pendingWrites.get("other")?.assistantMessageId).toBe("m2");
+  });
+});
+

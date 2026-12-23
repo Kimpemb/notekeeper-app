@@ -1956,7 +1956,7 @@ Answer:`
 
 import { TOOL_DEFINITIONS, READ_TOOL_NAMES, WRITE_TOOL_NAMES } from "@/features/ai/lib/tools/definitions";
 import { withApprovalNudge } from "@/features/ai/lib/approvalNudge";
-import { shouldAutoApply } from "@/features/ai/lib/tools/autoApply";
+import { shouldAutoApply, countAutoApplyItems } from "@/features/ai/lib/tools/autoApply";
 import {
   executeGetNote,
   executeGetCurrentNote,
@@ -2050,7 +2050,7 @@ If there is nothing worth tracking, call no tools.`;
 const TOOLS_SYSTEM_PROMPT = `You are an AI assistant with the ability to read and write within Idemora.
 
 BEHAVIOUR — these come first and apply to everything below:
-1. Act when the request is clear and the change is easy to undo. Edits to a note's text may be applied straight away and can be undone from the chat; deletes, calendar and goal changes wait for the user on a card. Do not ask in text for permission, or for details you can choose sensibly (such as an event's length); state your assumption in one line instead. Ask only when a missing detail could produce the wrong result. Before a write tool call, say in one short sentence what you will change. Never tell the user to approve or confirm: the card, when there is one, is the approval step. After a result says executed, say what changed in one sentence. The app already shows the before and after counts and any warning on its own row, so do not repeat the counts; if there is a warning, say in plain words what it means for the note.
+1. Act when the request is clear and the change is easy to undo. Edits to notes, calendar events and goals may be applied straight away and can be undone from the chat; deletes, changes touching more than 5 items and calendar events that clash with an existing one wait for the user on a card. Do not ask in text for permission, or for details you can choose sensibly (such as an event's length); state your assumption in one line instead. Ask only when a missing detail could produce the wrong result. Before a write tool call, say in one short sentence what you will change. Never tell the user to approve or confirm: the card, when there is one, is the approval step. After a result says executed, say what changed in one sentence. If a result says cancelled or failed, say plainly that nothing changed and why; never say you proposed or made a change that the result does not confirm. The app already shows the before and after counts and any warning on its own row, so do not repeat the counts; if there is a warning, say in plain words what it means for the note.
 2. "this", "this note", "here" and "it" mean the note open in the editor: call getCurrentNote. When asked to rewrite or edit a note, change the note itself with write tools; never paste the rewrite into the chat unless the user asks to see it first. If the edit tools cannot do it in one step, say so plainly and propose smaller steps.
 3. Never guess a note path, id or title. If a search finds nothing, try other spellings or words, then getFileTree. If you still cannot find it, say exactly what you searched for.
 4. Tool results are a snapshot. For anything time-based (recent, today, this week, the last N days) or that may have changed, call the tool again; never reuse an earlier result or an earlier relative time such as "20 minutes ago".
@@ -2308,7 +2308,11 @@ if (existingPending) {
   messages.push({
     role:         "tool",
     tool_call_id: toolId,
-    content:      JSON.stringify({ cancelled: true, reason: "Another write is already awaiting user approval." }),
+    content:      JSON.stringify({
+      cancelled: true,
+      reason:    "Another change is still waiting for the user's decision on its card.",
+      note:      "Nothing was proposed or changed. Tell the user that an earlier change is still waiting on its card, and that they need to approve or reject it before you can propose this one.",
+    }),
   } as unknown as ProviderMessage);
   continue;
 }
@@ -2329,6 +2333,8 @@ const pendingWrite: PendingWrite = {
                 enabled:       autoApplyOn,
                 toolName,
                 writesInBatch: writesEarlierInBatch + writesThisTurn,
+                items:         countAutoApplyItems(toolName, toolInput),
+                hasConflicts:  (preview.conflicts?.length ?? 0) > 0,
               }),
             };
 

@@ -7,7 +7,7 @@
 
 import { create } from "zustand";
 import {
-  readNoteSignature,
+  readStateSignature,
   executeAppendToNote,
   executeInsertInNote,
   executeReplaceInNote,
@@ -171,6 +171,7 @@ interface ConfirmationGateState {
   confirmWrite:      (id: string) => Promise<void>;
   confirmBatch:      (batchId: string) => Promise<void>;
   cancelWrite:       (id: string) => void;
+  detachWritesFromMessage: (messageId: string) => void;
   undoWrite:         (id: string) => Promise<void>;
   clearExpiredUndos: () => void;
   clearStalePending: () => void;
@@ -243,8 +244,7 @@ export const useConfirmationGate = create<ConfirmationGateState>((set, get) => (
       // note is exactly as the AI left it (see undoWrite).
       let signatureAfter: string | undefined;
       if (pw.autoApplied) {
-        const nid = (result.undoData as { noteId?: string } | undefined)?.noteId;
-        if (nid) signatureAfter = (await readNoteSignature(nid).catch(() => null)) ?? undefined;
+        signatureAfter = (await readStateSignature(pw.toolName, result.undoData).catch(() => null)) ?? undefined;
       }
 
       _setPendingWrite({
@@ -330,6 +330,22 @@ export const useConfirmationGate = create<ConfirmationGateState>((set, get) => (
     _pendingResolvers.delete(id);
   },
 
+  // ── detachWritesFromMessage ─────────────────────────────────────────────────
+  // Retry reuses the assistant message, so the first attempt's writes would otherwise
+  // keep showing under the new reply. Waiting cards are cancelled; finished writes stay
+  // (still undoable from the Recent AI changes list) but no longer belong to any message.
+  detachWritesFromMessage(messageId) {
+    const { pendingWrites } = get();
+    for (const pw of [...pendingWrites.values()]) {
+      if (pw.assistantMessageId !== messageId) continue;
+      if (pw.status === "pending") {
+        get().cancelWrite(pw.id);
+        continue;
+      }
+      get()._setPendingWrite({ ...(get().pendingWrites.get(pw.id) ?? pw), assistantMessageId: `${messageId}:earlier-attempt` });
+    }
+  },
+
   // ── undoWrite ───────────────────────────────────────────────────────────────
   async undoWrite(id) {
     const { pendingWrites, _setPendingWrite } = get();
@@ -337,11 +353,9 @@ export const useConfirmationGate = create<ConfirmationGateState>((set, get) => (
     if (!pw || pw.status !== "executed") return;
     if (!pw.autoApplied && (!pw.undoExpiry || Date.now() > pw.undoExpiry)) return;
 
-    const noteId = (pw.undoData as { noteId?: string } | undefined)?.noteId;
-
     // Auto-applied edits can be undone at any time, but never over newer changes.
     if (pw.autoApplied) {
-      const current = noteId ? await readNoteSignature(noteId).catch(() => null) : null;
+      const current = await readStateSignature(pw.toolName, pw.undoData).catch(() => null);
       const verdict = undoVerdict(pw.signatureAfter, current);
       if (verdict !== "ok") {
         console.warn("[undo] refused:", verdict, {

@@ -71,7 +71,7 @@ import {
 import { resolveActiveThoughtGraphId, resolveNoteIdPrefix } from "./readTools";
 import { assembleRewrite } from "./rewriteNote";
 import { fingerprintDoc, compareFingerprints } from "./noteFidelity";
-import { contentSignature } from "./autoApply";
+import { contentSignature, NOTE_EDIT_TOOLS } from "./autoApply";
 // ─── Block-ID backfill for tool-generated nodes ──────────────────────────────
 //
 // Write-tool operations never pass through a mounted TipTap editor, so the
@@ -494,6 +494,64 @@ export async function readNoteSignature(anyId: string): Promise<string | null> {
     return contentSignature(JSON.parse(note.content));
   } catch {
     return `raw:${note.content}`;
+  }
+}
+
+function pickFields(row: unknown, keys: string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of keys) out[k] = (row as Record<string, unknown>)[k] ?? null;
+  return out;
+}
+
+const EVENT_SIGNATURE_FIELDS = ["title", "date", "time", "duration_mins", "category", "notes"];
+const GOAL_SIGNATURE_FIELDS  = ["title", "description", "start_date", "target_date", "colour_state", "category"];
+
+/**
+ * A string describing the part of an item an AI write changed, read right after the write and
+ * again before Undo. Undo only runs when the two match, so it can never overwrite what the
+ * user changed since. null means the item is gone.
+ */
+export async function readStateSignature(toolName: string, undoData: unknown): Promise<string | null> {
+  const d = (undoData ?? {}) as Record<string, unknown>;
+  if (NOTE_EDIT_TOOLS.has(toolName)) {
+    return typeof d.noteId === "string" ? readNoteSignature(d.noteId) : null;
+  }
+  switch (toolName) {
+    case "createCalendarEvents": {
+      const ids = Array.isArray(d.eventIds) ? (d.eventIds as string[]) : [];
+      const events = await Promise.all(ids.map((id) => getEvent(id)));
+      if (events.every((e) => !e)) return null;
+      return JSON.stringify(events.map((e) => (e ? pickFields(e, EVENT_SIGNATURE_FIELDS) : null)));
+    }
+    case "updateCalendarEvent": {
+      const event = typeof d.eventId === "string" ? await getEvent(d.eventId) : null;
+      if (!event) return null;
+      return JSON.stringify(pickFields(event, Object.keys((d.originalFields ?? {}) as object)));
+    }
+    case "linkNoteToEvent": {
+      const event = typeof d.eventId === "string" ? await getEvent(d.eventId) : null;
+      return event ? `linked:${event.linked_note_id ?? ""}` : null;
+    }
+    case "updateGoal": {
+      const goal = typeof d.goalId === "string" ? await getGoal(d.goalId) : null;
+      if (!goal) return null;
+      return JSON.stringify(pickFields(goal, Object.keys((d.originalFields ?? {}) as object)));
+    }
+    case "createGoal": {
+      const goal = typeof d.goalId === "string" ? await getGoal(d.goalId) : null;
+      if (!goal) return null;
+      const milestones = await getMilestonesForGoal(goal.id);
+      const links      = await getGoalLinks(goal.id);
+      return JSON.stringify({
+        goal:       pickFields(goal, GOAL_SIGNATURE_FIELDS),
+        milestones: milestones.map((m) => [m.title, m.date]),
+        links:      links.length,
+      });
+    }
+    case "linkNoteToGoal":
+      return "link"; // undo removes one link row; nothing else can have changed it
+    default:
+      return null;
   }
 }
 
@@ -1174,6 +1232,8 @@ export async function undoUpdateGoal(
   undoData: UpdateGoalUndoData
 ): Promise<void> {
   await dbUpdateGoal(undoData.goalId, undoData.originalFields);
+  // GoalsPanel only reloads on this event; without it the old title stays on screen.
+  window.dispatchEvent(new CustomEvent("idemora:goals-updated"));
 }
 
 // ─── createGoal ───────────────────────────────────────────────────────────────
@@ -1522,7 +1582,8 @@ export interface LinkNoteToGoalInput {
 }
 
 export interface LinkNoteToGoalUndoData {
-  linkId: string;
+  linkId:        string;
+  preExisting?:  boolean;   // the note was already linked, so this write changed nothing and Undo must not remove the link
 }
 
 export async function executeLinkNoteToGoal(
@@ -1546,7 +1607,7 @@ export async function executeLinkNoteToGoal(
     if (already) {
       return {
         success:  true,
-        undoData: { linkId: already.id } satisfies LinkNoteToGoalUndoData,
+        undoData: { linkId: already.id, preExisting: true } satisfies LinkNoteToGoalUndoData,
       };
     }
 
@@ -1566,6 +1627,7 @@ export async function executeLinkNoteToGoal(
 export async function undoLinkNoteToGoal(
   undoData: LinkNoteToGoalUndoData
 ): Promise<void> {
+  if (undoData.preExisting) return;
   await removeGoalLink(undoData.linkId);
   window.dispatchEvent(new CustomEvent("idemora:goals-updated"));
 }
