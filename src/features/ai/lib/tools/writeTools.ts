@@ -280,6 +280,7 @@ export interface InsertInNoteInput {
   note_id:        string;
   content:        string;
   after_block_id?: string;
+  at_start?:       boolean;  // insert above the first block; wins over after_block_id
 }
 
 export interface InsertInNoteUndoData {
@@ -302,7 +303,7 @@ export async function executeInsertInNote(
     let insertedViaFallback = false;
 
     // Resolution: fallback — append to end if no anchor block_id supplied
-    if (!input.after_block_id) {
+    if (!input.at_start && !input.after_block_id) {
       insertedViaFallback = true;
     }
 
@@ -322,7 +323,9 @@ export async function executeInsertInNote(
 
     let mergedDoc: { type: string; content: unknown[] };
 
-    if (insertedViaFallback) {
+    if (input.at_start) {
+      mergedDoc = { ...doc, content: [...newNodes, ...doc.content] };
+    } else if (insertedViaFallback) {
       // Append to end
       mergedDoc = { ...doc, content: [...doc.content, ...newNodes] };
     } else {

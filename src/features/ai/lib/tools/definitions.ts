@@ -245,9 +245,9 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     name: "insertInNote",
     description:
       "Insert content at a specific position in a note. " +
-      "Resolution order: (1) after_block_id — exact block by data-block-id attribute; " +
-      "(2) after_heading — find heading text and insert immediately after; " +
-      "(3) if neither resolves, fall back to appendToNote instead and say so. " +
+      "To put content at the very top of the note, set at_start to true. " +
+      "Otherwise set after_block_id, taken from the 'nodes' array returned by getNote. " +
+      "If you cannot resolve a position, use appendToNote instead and say so. " +
       "Never guess a position silently.",
     input_schema: {
       type: "object",
@@ -255,7 +255,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
         note_id:        { type: "string", description: "UUID of the target note." },
         content:        { type: "string", description: "Markdown content to insert." },
         after_block_id: { type: "string", description: "Insert after the block with this data-block-id value." },
-        after_heading:  { type: "string", description: "Insert after the first heading matching this text." },
+        at_start:       { type: "boolean", description: "Insert above the first block of the note." },
       },
       required: ["note_id", "content"],
     },

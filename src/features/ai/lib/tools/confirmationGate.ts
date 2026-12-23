@@ -486,7 +486,9 @@ export function buildWritePreview(
       const content     = toolInput.content as string;
       const afterBlock   = toolInput.after_block_id as string | undefined;
       const title        = noteTitleMap.get(noteId) ?? noteId;
-      const description  = afterBlock
+      const description  = toolInput.at_start === true
+        ? "Inserting at the top of the note"
+        : afterBlock
         ? `Inserting after block ${afterBlock}`
         : "Inserting at end of note (no anchor block provided)";
       return {
