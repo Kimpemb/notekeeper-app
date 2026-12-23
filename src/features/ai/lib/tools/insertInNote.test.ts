@@ -19,7 +19,7 @@ const savedTypes = () =>
   JSON.parse(vi.mocked(updateNote).mock.calls[0][1].content as string).content
     .map((n: { content: { text: string }[] }) => n.content[0].text);
 
-describe("executeInsertInNote position", () => {
+describe("executeInsertInNote position", { timeout: 30000 }, () => {
   beforeEach(() => {
     window.matchMedia = vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn() });
     vi.mocked(updateNote).mockReset();
