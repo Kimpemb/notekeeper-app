@@ -1009,11 +1009,13 @@ export async function findPdfTarget(
     const db = await getDb();
     const pdfs = await db.select<PdfRef[]>(
       `SELECT id, title FROM notes
-       WHERE source_type = 'pdf' AND deleted_at IS NULL AND ${notCopySql("notes")}`
+       WHERE source_type = 'pdf' AND deleted_at IS NULL AND ${notCopySql("notes.id")}`
     );
     const current = currentNote?.source_type === "pdf" ? { id: currentNote.id, title: currentNote.title } : null;
     const earlier = sessionMessages.filter((m) => m.role === "user").map((m) => m.content);
-    return pdfTarget(query, pdfs, current, earlier);
+    const target = pdfTarget(query, pdfs, current, earlier);
+    console.log(`[findPdfTarget] ${pdfs.length} PDFs, matched: ${target?.candidates.map((c) => c.title).join(" | ") ?? "none"}`);
+    return target;
   } catch (err) {
     console.warn("[findPdfTarget] skipped:", err);
     return null;
