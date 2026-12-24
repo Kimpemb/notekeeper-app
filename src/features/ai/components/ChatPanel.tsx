@@ -1005,11 +1005,13 @@ useEffect(() => {
       // excludes the user message + assistant placeholder just added above,
       // so the classifier sees exactly the history those calls will see.
       const classifierSessionMessages = useChatSessionStore.getState().getSessionByNoteId(noteId).messages.slice(0, -2);
-      const { intent, confidence } = await classifyActionIntent(q, classifierSessionMessages);
+      // Questions about a PDF need the reading tools, so they skip the classifier call.
+      const pdfQuestion = !!(await findPdfTarget(q, currentNote, classifierSessionMessages));
+      const { intent, confidence } = pdfQuestion
+        ? { intent: "action" as const, confidence: 1 }
+        : await classifyActionIntent(q, classifierSessionMessages);
       console.log("[classifyActionIntent]", { intent, confidence, isActionMode: intent === "action" && confidence >= 0.85 });
-      // Questions about a PDF need the reading tools, whatever the classifier says.
-      const isActionMode = (intent === "action" && confidence >= 0.85)
-        || !!(await findPdfTarget(q, currentNote, classifierSessionMessages));
+      const isActionMode = intent === "action" && confidence >= 0.85;
 
       if (isActionMode) {
         await streamChatWithTools(
@@ -1314,9 +1316,12 @@ const handleRetry = useCallback(async (userMessageId?: string, userMessageConten
     // retry to plain RAG chat regardless of what was originally asked.
     // Pass the same history slice used below for streamChatWithTools/
     // streamChatWithNotes — everything before the retried user message.
-    const { intent, confidence } = await classifyActionIntent(targetContent, currentMessages.slice(0, targetUserIndex));
-    const isActionMode = (intent === "action" && confidence >= 0.85)
-      || !!(await findPdfTarget(targetContent, currentNote, currentMessages.slice(0, targetUserIndex)));
+    const earlierMessages = currentMessages.slice(0, targetUserIndex);
+    let isActionMode = !!(await findPdfTarget(targetContent, currentNote, earlierMessages));
+    if (!isActionMode) {
+      const { intent, confidence } = await classifyActionIntent(targetContent, earlierMessages);
+      isActionMode = intent === "action" && confidence >= 0.85;
+    }
 
     if (isActionMode) {
       await streamChatWithTools(

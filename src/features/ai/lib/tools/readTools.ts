@@ -27,6 +27,7 @@ import type { LayerKey }                        from "@/features/calendar/db/cal
 import { prosemirrorBodyToMarkdown }            from "@/lib/exporters/markdown";
 import { fingerprintDoc }                       from "@/features/ai/lib/tools/noteFidelity";
 import { getSavedPdfPage }                      from "@/features/notes/lib/positionMemory";
+import { getViewingPage }                       from "@/features/viewer/lib/viewingPage";
 import { formatPdfRead }                        from "@/features/importer/lib/pdfText";
 import { getDb }                                from "@/features/notes/db/client";
 import { pdfTarget, type PdfRef, type PdfTarget } from "@/features/ai/lib/tools/pdfRoute";
@@ -1016,8 +1017,10 @@ export async function findPdfTarget(
     const earlier = sessionMessages.filter((m) => m.role === "user").map((m) => m.content);
     const target = pdfTarget(query, pdfs, current, earlier);
     // "this page" means the one open in the viewer.
-    if (target && current && target.page === null && /\bthis page\b/i.test(query)) {
-      target.page = await getSavedPdfPage(current.id).then((p) => (p ? Math.round(p) : null));
+    if (target && current && target.candidates[0].id === current.id) {
+      const viewing = getViewingPage(current.id) ?? await getSavedPdfPage(current.id);
+      if (viewing) target.viewing = Math.round(viewing);
+      if (target.page === null && /\bthis page\b/i.test(query)) target.page = target.viewing ?? null;
     }
     console.log(`[findPdfTarget] ${pdfs.length} PDFs, matched: ${target?.candidates.map((c) => c.title).join(" | ") ?? "none"}`);
     return target;

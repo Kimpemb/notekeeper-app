@@ -1,7 +1,7 @@
 // One page: the picture, with an invisible text layer on top for selecting,
 // copying and highlighting matches. Mounted only while near the screen.
 
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 
 type PDFDocumentProxy = import("pdfjs-dist").PDFDocumentProxy;
 
@@ -17,7 +17,7 @@ interface Props {
   onText: (page: number, layer: HTMLElement | null) => void;
 }
 
-export function PdfPage({ doc, pageNumber, scale, top, width, height, onSize, onText }: Props) {
+export const PdfPage = memo(function PdfPage({ doc, pageNumber, scale, top, width, height, onSize, onText }: Props) {
   const pictureRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
 
@@ -36,7 +36,8 @@ export function PdfPage({ doc, pageNumber, scale, top, width, height, onSize, on
       const base = page.getViewport({ scale: 1 });
       onSize(pageNumber, base.width, base.height);
       const viewport = page.getViewport({ scale });
-      const dpr = window.devicePixelRatio || 1;
+      // Sharpness is capped: very large canvases are what make drawing slow.
+      const dpr = Math.min(window.devicePixelRatio || 1, Math.sqrt(4_000_000 / (viewport.width * viewport.height)));
       canvas.width = Math.floor(viewport.width * dpr);
       canvas.height = Math.floor(viewport.height * dpr);
       canvas.style.width = `${Math.floor(viewport.width)}px`;
@@ -57,11 +58,15 @@ export function PdfPage({ doc, pageNumber, scale, top, width, height, onSize, on
       if (!cancelled) onText(pageNumber, text);
     }
 
-    draw().catch((err) => {
-      if (!cancelled) console.error(`[PDFViewer] page ${pageNumber} failed:`, err);
-    });
+    // Pages flicked past during a fast scroll are never drawn.
+    const wait = setTimeout(() => {
+      draw().catch((err) => {
+        if (!cancelled) console.error(`[PDFViewer] page ${pageNumber} failed:`, err);
+      });
+    }, 80);
     return () => {
       cancelled = true;
+      clearTimeout(wait);
       render?.cancel();
       textLayer?.cancel();
       onText(pageNumber, null);
@@ -77,4 +82,4 @@ export function PdfPage({ doc, pageNumber, scale, top, width, height, onSize, on
       <div ref={textRef} className="pdf-text" />
     </div>
   );
-}
+});

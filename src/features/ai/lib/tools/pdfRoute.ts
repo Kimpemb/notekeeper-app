@@ -7,6 +7,8 @@ export interface PdfTarget {
   /** One book, or several that fit equally well. */
   candidates: PdfRef[];
   page: number | null;
+  /** The page open in the viewer, when the question is about that PDF. */
+  viewing?: number;
 }
 
 const STOP = new Set(["the","and","for","what","page","pages","this","that","with","from","book","pdf","note","about","chapter","textbook","first","last","does","say","says","show","tell","edition"]);
@@ -80,6 +82,7 @@ export function pdfHint(target: PdfTarget): string {
     "Answer only from pages you read. getNote with from_page reads from a page; searchPdf finds pages on a topic; getPdfOutline gives the contents.",
     "Give page numbers as PDF page numbers, which can differ from the printed ones. Do not propose any change to notes.",
   ];
+  if (target.viewing) lines.push(`The viewer is on PDF page ${target.viewing}. "This page", "here" and "this diagram" mean that page, not the last one you read.`);
   if (target.page) lines.push(`The user asked for page ${target.page}: call getNote with from_page ${target.page}.`);
   return lines.join("\n");
 }

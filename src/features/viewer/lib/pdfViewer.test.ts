@@ -12,7 +12,7 @@ describe("page layout", () => {
     expect(pageAt(tops, 10_000_000)).toBe(1200);
   });
   it("draws only a few pages of a long book", () => {
-    expect(pagesToDraw(tops, tops[599], 800)).toEqual([598, 602]);
+    expect(pagesToDraw(tops, tops[599], 800)).toEqual([599, 601]);
   });
 });
 

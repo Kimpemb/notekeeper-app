@@ -14,6 +14,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } fr
 import { PdfPage } from "./PdfPage";
 import { pageTops, pageAt, pagesToDraw, PAGE_GAP } from "../lib/pdfLayout";
 import { findIn, squash, matchRanges } from "../lib/pdfFind";
+import { setViewingPage } from "../lib/viewingPage";
 import "./pdfText.css";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useUIStore } from "@/features/ui/store/useUIStore";
@@ -85,6 +86,8 @@ export function PDFViewerPanel({ noteId, paneId }: PDFViewerPanelProps) {
   const anchor       = useRef({ page: 1, fraction: 0 });
   const [sizes, setSizes]   = useState<Record<number, { width: number; height: number }>>({});
   const [view, setView]     = useState({ top: 0, width: 0, height: 0 });
+  const scrollFrame = useRef(0);
+  const findOpenRef = useRef(false);
   const [findOpen, setFindOpen]   = useState(false);
   const [query, setQuery]         = useState("");
   const [matches, setMatches]     = useState<{ page: number; nth: number }[]>([]);
@@ -210,11 +213,22 @@ if (import.meta.env.DEV) {
     return () => observer.disconnect();
   }, [note?.id]);
 
+  // One update per frame, however many scroll events arrive.
   function handleScroll() {
+    if (scrollFrame.current) return;
+    scrollFrame.current = requestAnimationFrame(() => { scrollFrame.current = 0; readScroll(); });
+  }
+
+  function readScroll() {
     const el = scrollRef.current;
     if (!el || el.clientHeight === 0 || loadState !== "ready") return;
     const top = el.scrollTop;
-    setView((v) => ({ ...v, top }));
+    // Re-render only when a different set of pages needs drawing.
+    setView((v) => {
+      const [a, b] = pagesToDraw(tops, v.top, v.height);
+      const [c, d] = pagesToDraw(tops, top, v.height);
+      return a === c && b === d ? v : { ...v, top };
+    });
     const atEnd = top + el.clientHeight >= el.scrollHeight - 2;
     const page = atEnd && top > 0 ? pageCount : pageAt(tops, top + Math.min(el.clientHeight * 0.3, 200));
     const reading = pageAt(tops, top + PAGE_GAP);
@@ -224,13 +238,18 @@ if (import.meta.env.DEV) {
   }
 
   const onSize = useCallback((page: number, width: number, height: number) => {
-    setSizes((all) =>
-      all[page]?.width === width && all[page]?.height === height ? all : { ...all, [page]: { width, height } });
+    // A page the same size as the estimate changes nothing. Storing it anyway
+    // would reset the scroll position in the middle of a scroll.
+    setSizes((all) => {
+      const known = all[page] ?? all[0];
+      return known && Math.abs(known.width - width) < 1 && Math.abs(known.height - height) < 1
+        ? all : { ...all, [page]: { width, height } };
+    });
   }, []);
 
   const onText = useCallback((page: number, layer: HTMLElement | null) => {
     if (layer) layers.current.set(page, layer); else layers.current.delete(page);
-    setLayerTick((t) => t + 1);
+    if (findOpenRef.current) setLayerTick((t) => t + 1);
   }, []);
 
   // ── Page navigation ─────────────────────────────────────────────────────────
@@ -244,6 +263,8 @@ if (import.meta.env.DEV) {
 
   function prevPage() { goToPage(currentPage - 1); }
   function nextPage() { goToPage(currentPage + 1); }
+
+  useEffect(() => { findOpenRef.current = findOpen; }, [findOpen]);
 
   // ── Find in document ────────────────────────────────────────────────────────
 
@@ -315,6 +336,7 @@ if (import.meta.env.DEV) {
 
   useEffect(() => {
     if (loadState !== "ready") return;
+    setViewingPage(noteId, currentPage);
     savePdfPage(noteId, currentPage);
   }, [currentPage, loadState, noteId]);
 
@@ -476,36 +498,36 @@ if (import.meta.env.DEV) {
           </button>
         </div>
 
-        {/* Source meta info — right aligned */}
-        {sourceMeta && (
-          <div className="ml-auto text-xs text-idemora-text-faint shrink-0">
-            {sourceMeta.pageCount} {sourceMeta.pageCount === 1 ? "page" : "pages"}
-          </div>
-        )}
-      </div>
-
-      {findOpen && (
-        <div className="flex items-center gap-2 px-3 h-9 shrink-0 border-b border-idemora-border bg-idemora-bg-header text-xs text-idemora-text-muted">
-          <input
-            ref={findInput}
-            autoFocus
-            value={query}
-            placeholder="Find in document"
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") { e.preventDefault(); stepMatch(e.shiftKey ? -1 : 1); }
-              if (e.key === "Escape") { e.preventDefault(); closeFind(); }
-            }}
-            className="w-56 h-6 px-2 rounded border border-idemora-border bg-idemora-bg-secondary text-idemora-text-normal outline-none focus:border-blue-500/50"
-          />
-          <span>
-            {searching ? "Searching…" : matches.length ? `${matchIndex + 1} of ${matches.length}` : squash(query).length >= 2 ? "No matches" : ""}
-          </span>
-          <button onClick={() => stepMatch(-1)} disabled={!matches.length} className="px-1 disabled:opacity-30">Previous</button>
-          <button onClick={() => stepMatch(1)} disabled={!matches.length} className="px-1 disabled:opacity-30">Next</button>
-          <button onClick={closeFind} className="ml-auto px-1">Close</button>
+        {/* Find in document, right aligned on the same line */}
+        <div className="ml-auto flex items-center gap-1 min-w-0 text-xs text-idemora-text-muted">
+          {findOpen ? (
+            <>
+              <input
+                ref={findInput}
+                autoFocus
+                value={query}
+                placeholder="Find"
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") { e.preventDefault(); stepMatch(e.shiftKey ? -1 : 1); }
+                  if (e.key === "Escape") { e.preventDefault(); closeFind(); }
+                }}
+                className="w-36 min-w-0 h-6 px-2 rounded border border-idemora-border bg-idemora-bg-secondary text-idemora-text-normal outline-none focus:border-blue-500/50"
+              />
+              <span className="shrink-0 whitespace-nowrap">
+                {searching ? "…" : matches.length ? `${matchIndex + 1}/${matches.length}` : squash(query).length >= 2 ? "0/0" : ""}
+              </span>
+              <button onClick={() => stepMatch(-1)} disabled={!matches.length} title="Previous match (Shift+Enter)" className="w-6 h-6 rounded hover:bg-idemora-bg-secondary disabled:opacity-30">↑</button>
+              <button onClick={() => stepMatch(1)} disabled={!matches.length} title="Next match (Enter)" className="w-6 h-6 rounded hover:bg-idemora-bg-secondary disabled:opacity-30">↓</button>
+              <button onClick={closeFind} title="Close (Esc)" className="w-6 h-6 rounded hover:bg-idemora-bg-secondary">×</button>
+            </>
+          ) : (
+            <button onClick={() => setFindOpen(true)} disabled={loadState !== "ready"} title="Find in document (Ctrl+F)" className="px-2 h-6 rounded hover:text-idemora-text-normal hover:bg-idemora-bg-secondary disabled:opacity-30">
+              Find
+            </button>
+          )}
         </div>
-      )}
+      </div>
 
       {/* ── Pages ── */}
       <div
