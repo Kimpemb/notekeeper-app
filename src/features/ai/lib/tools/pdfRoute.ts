@@ -53,17 +53,21 @@ export function matchPdfTitles(query: string, pdfs: PdfRef[]): PdfRef[] {
 export function pdfTarget(
   query: string, pdfs: PdfRef[], current: PdfRef | null, earlier: string[] = [],
 ): PdfTarget | null {
-  const page = pageInQuery(query);
+  // "and 51?" names neither a page nor a book: it continues the one before.
+  const followUp = query.match(/^\s*(?:and|what about|how about)\s+(\d{1,4})\s*\??\s*$/i);
+  const page = followUp ? Number(followUp[1]) : pageInQuery(query);
   if (NAMED_CUE.test(query)) {
     const named = matchPdfTitles(query, pdfs);
     if (named.length) return { candidates: named, page };
   }
-  if (!CURRENT_CUE.test(query)) return null;
-  if (current) return { candidates: [current], page };
+  if (!followUp && !CURRENT_CUE.test(query)) return null;
+  // A follow-up means the book just discussed, even with another PDF open.
+  if (current && !followUp) return { candidates: [current], page };
   for (const previous of [...earlier].reverse().slice(0, 3)) {
     const named = matchPdfTitles(previous, pdfs);
     if (named.length) return { candidates: named, page };
   }
+  if (followUp && current) return { candidates: [current], page };
   return null;
 }
 

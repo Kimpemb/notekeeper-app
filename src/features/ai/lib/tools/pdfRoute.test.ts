@@ -19,6 +19,11 @@ describe("pdfTarget", () => {
     expect(pdfTarget("and page 51?", pdfs, null, ["page 50 of forouzan data communications book"]))
       .toEqual({ candidates: [forouzan], page: 51 });
   });
+  it("understands a bare page follow-up", () => {
+    expect(pdfTarget("and 51?", pdfs, other, ["page 50 of data communications by forouzan"]))
+      .toEqual({ candidates: [forouzan], page: 51 });
+    expect(pdfTarget("and 51?", pdfs, null, ["what did I write yesterday"])).toBeNull();
+  });
   it("leaves ordinary questions alone", () => {
     expect(pdfTarget("explain data communications and networking", pdfs, null)).toBeNull();
     expect(pdfTarget("what did I write yesterday", pdfs, other)).toBeNull();

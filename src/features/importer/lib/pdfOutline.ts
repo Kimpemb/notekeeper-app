@@ -8,7 +8,12 @@ export async function readPdfOutline(sourceFile: string): Promise<{ title: strin
   const data = await invoke<ArrayBuffer>("read_file_bytes", { path: `${dir}${sep}attachments${sep}${sourceFile}` });
 
   const pdfjs = await import("pdfjs-dist");
-  pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+  if (!pdfjs.GlobalWorkerOptions.workerSrc) {
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+      "pdfjs-dist/build/pdf.worker.mjs",
+      import.meta.url
+    ).href
+  }
   const task = pdfjs.getDocument({ data });
   const doc = await task.promise;
   const entries: { title: string; page: number | null; depth: number }[] = [];
