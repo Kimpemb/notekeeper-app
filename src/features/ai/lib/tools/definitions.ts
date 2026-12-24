@@ -19,6 +19,27 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   // ─── Read tools ────────────────────────────────────────────────────────────
 
   {
+    name: "searchPdf",
+    description: "Find the pages of one PDF that mention a topic. Keyword match, so use the words the book would use. Read the pages with getNote and from_page.",
+    input_schema: {
+      type: "object",
+      properties: {
+        id:    { type: "string", description: "The PDF note's id." },
+        query: { type: "string", description: "Words to look for." },
+      },
+      required: ["id", "query"],
+    },
+  },
+  {
+    name: "getPdfOutline",
+    description: "Get a PDF's table of contents with PDF page numbers, for finding a chapter.",
+    input_schema: {
+      type: "object",
+      properties: { id: { type: "string", description: "The PDF note's id." } },
+      required: ["id"],
+    },
+  },
+  {
     name: "getNote",
     description:
       "Retrieve a note's full content by title or ID. " +
@@ -743,6 +764,8 @@ export const READ_TOOL_NAMES = new Set([
   "getRecentNotes",
   "listNoteVersions",
   "getNoteVersion",
+  "searchPdf",
+  "getPdfOutline",
   "getThoughtGraph",
   "getThoughtNodes",
   "openNote",

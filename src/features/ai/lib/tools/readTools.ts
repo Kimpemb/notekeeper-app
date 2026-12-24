@@ -27,6 +27,10 @@ import type { LayerKey }                        from "@/features/calendar/db/cal
 import { prosemirrorBodyToMarkdown }            from "@/lib/exporters/markdown";
 import { fingerprintDoc }                       from "@/features/ai/lib/tools/noteFidelity";
 import { formatPdfRead }                        from "@/features/importer/lib/pdfText";
+import { getDb }                                from "@/features/notes/db/client";
+import { pdfTarget, type PdfRef, type PdfTarget } from "@/features/ai/lib/tools/pdfRoute";
+import { searchPages }                          from "@/features/importer/lib/pdfSearch";
+import { readPdfOutline }                       from "@/features/importer/lib/pdfOutline";
 import { getAiEditTimes }                       from "@/features/ai/lib/tools/aiEditLog";
 import { describeVersionDifference, tagVersionsBeforeAiEdits } from "@/features/ai/lib/tools/versionCandidates";
 import { selectRecent, notePath, firstLine, timeAgo, dayLabel, clampLimit, type RecentRow } from "@/features/ai/lib/tools/recentNotes";
@@ -991,5 +995,56 @@ export async function classifyActionIntent(
       return fallback;
     }
     return fallback;
+  }
+}
+// ─── PDFs ─────────────────────────────────────────────────────────────────────
+
+/** Whether this question is about a PDF, and which. Never throws: on failure, normal routing applies. */
+export async function findPdfTarget(
+  query: string,
+  currentNote: Note | null | undefined,
+  sessionMessages: { role: string; content: string }[] = [],
+): Promise<PdfTarget | null> {
+  try {
+    const db = await getDb();
+    const pdfs = await db.select<PdfRef[]>(
+      `SELECT id, title FROM notes
+       WHERE source_type = 'pdf' AND deleted_at IS NULL AND ${notCopySql("notes")}`
+    );
+    const current = currentNote?.source_type === "pdf" ? { id: currentNote.id, title: currentNote.title } : null;
+    const earlier = sessionMessages.filter((m) => m.role === "user").map((m) => m.content);
+    return pdfTarget(query, pdfs, current, earlier);
+  } catch (err) {
+    console.warn("[findPdfTarget] skipped:", err);
+    return null;
+  }
+}
+
+async function findPdfNote(id: string): Promise<Note | null> {
+  const note = await getNoteById(id);
+  return note && note.deleted_at === null && note.source_type === "pdf" ? note : null;
+}
+
+export async function executeSearchPdf(input: { id?: string; query?: string }): Promise<ReadToolResult> {
+  const note = input.id ? await findPdfNote(input.id) : null;
+  if (!note) return { success: false, error: "No PDF with that id." };
+  const pages = await getPdfPages(note.id);
+  if (pages.length === 0) return { success: true, data: { title: note.title, content: await readPdfContent(note) } };
+  return { success: true, data: { title: note.title, matches: searchPages(pages, input.query ?? "") } };
+}
+
+export async function executeGetPdfOutline(input: { id?: string }): Promise<ReadToolResult> {
+  const note = input.id ? await findPdfNote(input.id) : null;
+  if (!note?.source_file) return { success: false, error: "No PDF with that id." };
+  let pageCount: number | undefined;
+  try { pageCount = JSON.parse(note.source_meta ?? "{}")?.pageCount; } catch { /* unknown */ }
+  try {
+    const contents = await readPdfOutline(note.source_file);
+    return {
+      success: true,
+      data: { title: note.title, pageCount, contents, ...(contents.length === 0 ? { note: "This PDF has no table of contents. Use searchPdf." } : {}) },
+    };
+  } catch (err) {
+    return { success: false, error: `The PDF file could not be read: ${String(err)}` };
   }
 }

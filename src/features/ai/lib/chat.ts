@@ -1972,6 +1972,9 @@ import {
   executeGetThoughtNodes,
   executeOpenNote,
   classifyActionIntent,
+  findPdfTarget,
+  executeSearchPdf,
+  executeGetPdfOutline,
   resolveActiveThoughtGraphId,
 } from "@/features/ai/lib/tools/readTools";import {
   useConfirmationGate,
@@ -1984,7 +1987,8 @@ import { getNoteById } from "@/features/notes/db/queries";
 import { getEventsForDateRange } from "@/features/calendar/db/calendarQueries";
 import { getGoal } from "@/features/goals/db/goalQueries";
 
-export { classifyActionIntent };
+export { classifyActionIntent, findPdfTarget };
+import { pdfHint } from "@/features/ai/lib/tools/pdfRoute";
 
 const MAX_TOOL_ITERATIONS = 10;
 
@@ -2114,6 +2118,8 @@ export function abortActiveChatStream(): void {
   activeChatAbort?.abort()
 }
 
+const MAX_PDF_READS = 3;
+
 export async function streamChatWithTools(
   query:            string,
   noteId:           string,
@@ -2145,12 +2151,14 @@ export async function streamChatWithTools(
   // Local date/time + weekday + tz — not UTC-only. The scheduler needs to know
   // whether "today" still has usable hours left (e.g. it's 11pm vs 9am), and
   // getting the weekday right matters for anything phrased relative to "today"/"tomorrow".
+  const pdf = await findPdfTarget(query, currentNote, sessionMessages);
   const now = new Date();
   const localDate = now.toLocaleDateString("en-CA"); // YYYY-MM-DD, local
   const localTime = now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
   const weekday = now.toLocaleDateString("en-US", { weekday: "long" });
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const systemPrompt = `Today is ${weekday}, ${localDate}, current local time ${localTime} (${tz}).\n\n${TOOLS_SYSTEM_PROMPT}`;
+const systemPrompt = `Today is ${weekday}, ${localDate}, current local time ${localTime} (${tz}).\n\n${TOOLS_SYSTEM_PROMPT}${pdf ? `\n\n${pdfHint(pdf)}` : ""}`;
+  let pdfReads = 0;
 
   let iterations = 0;
   let assembledResponseText = "";
@@ -2252,7 +2260,11 @@ console.log("[toolLoop] tool_use blocks found:", response.content.filter((b) => 
             streaming.onStatus?.(`Reading: ${toolName}…`);
             console.log(`[toolLoop] executing READ tool: ${toolName}`, JSON.stringify(toolInput));
 
-            const result = await executeReadTool(toolName, toolInput, currentNote, onOpenNote);
+            let result = await executeReadTool(toolName, toolInput, currentNote, onOpenNote);
+            const read = result.success ? (result.data as { content?: unknown } | undefined)?.content : undefined;
+            if (typeof read === "string" && read.startsWith("PDF, ") && ++pdfReads > MAX_PDF_READS) {
+              result = { success: false, error: `Limit of ${MAX_PDF_READS} page reads for one question reached. Answer from what you have read and say which pages that was.` };
+            }
             console.log(`[toolLoop] READ tool result (${toolName}):`, JSON.stringify(result).slice(0, 1000));
 
             // Feed result back as tool role message (DeepSeek/OpenAI format)
@@ -2642,6 +2654,12 @@ async function executeReadTool(
 
     case "searchNotes":
       return executeSearchNotes(toolInput as { query: string; limit?: number });
+
+    case "searchPdf":
+      return executeSearchPdf(toolInput as { id?: string; query?: string });
+
+    case "getPdfOutline":
+      return executeGetPdfOutline(toolInput as { id?: string });
 
     case "getCalendarEvents":
   return executeGetCalendarEvents(toolInput as {

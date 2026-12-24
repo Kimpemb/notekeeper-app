@@ -9,6 +9,7 @@ import {
   streamChatWithNotes,
   streamChatWithTools,
   classifyActionIntent,
+  findPdfTarget,
   runPipeline,
   runThoughtExtractionPass,
   type PipelineResult,
@@ -1006,7 +1007,9 @@ useEffect(() => {
       const classifierSessionMessages = useChatSessionStore.getState().getSessionByNoteId(noteId).messages.slice(0, -2);
       const { intent, confidence } = await classifyActionIntent(q, classifierSessionMessages);
       console.log("[classifyActionIntent]", { intent, confidence, isActionMode: intent === "action" && confidence >= 0.85 });
-      const isActionMode = intent === "action" && confidence >= 0.85;
+      // Questions about a PDF need the reading tools, whatever the classifier says.
+      const isActionMode = (intent === "action" && confidence >= 0.85)
+        || !!(await findPdfTarget(q, currentNote, classifierSessionMessages));
 
       if (isActionMode) {
         await streamChatWithTools(
@@ -1312,7 +1315,8 @@ const handleRetry = useCallback(async (userMessageId?: string, userMessageConten
     // Pass the same history slice used below for streamChatWithTools/
     // streamChatWithNotes — everything before the retried user message.
     const { intent, confidence } = await classifyActionIntent(targetContent, currentMessages.slice(0, targetUserIndex));
-    const isActionMode = intent === "action" && confidence >= 0.85;
+    const isActionMode = (intent === "action" && confidence >= 0.85)
+      || !!(await findPdfTarget(targetContent, currentNote, currentMessages.slice(0, targetUserIndex)));
 
     if (isActionMode) {
       await streamChatWithTools(
