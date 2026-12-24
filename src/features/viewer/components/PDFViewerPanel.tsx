@@ -10,7 +10,11 @@
 // Text extraction for RAG happens in importPDF (M1.4), not here.
 // This panel is read-only — no editing surface.
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from "react";
+import { PdfPage } from "./PdfPage";
+import { pageTops, pageAt, pagesToDraw, PAGE_GAP } from "../lib/pdfLayout";
+import { findIn, squash, matchRanges } from "../lib/pdfFind";
+import "./pdfText.css";
 import { useNoteStore } from "@/features/notes/store/useNoteStore";
 import { useUIStore } from "@/features/ui/store/useUIStore";
 import { getAppDataDir } from "@/lib/tauri/fs";
@@ -20,7 +24,6 @@ import { getSavedPdfPage, savePdfPage, flushPdfPage } from "@/features/notes/lib
 
 // pdfjs types — imported lazily so the type-only import doesn't pull the bundle
 type PDFDocumentProxy = import("pdfjs-dist").PDFDocumentProxy;
-type PDFPageProxy    = import("pdfjs-dist").PDFPageProxy;
 
 interface PDFViewerPanelProps {
   noteId: string;
@@ -78,8 +81,21 @@ export function PDFViewerPanel({ noteId, paneId }: PDFViewerPanelProps) {
   const [fitWidth, setFitWidth] = useState(false);
 
   const scrollRef    = useRef<HTMLDivElement>(null);
-  const canvasRef    = useRef<HTMLCanvasElement>(null);
-  const renderTaskRef = useRef<{ cancel: () => void } | null>(null);
+  /** Where the reader is: a page and how far into it. Survives zoom and resize. */
+  const anchor       = useRef({ page: 1, fraction: 0 });
+  const [sizes, setSizes]   = useState<Record<number, { width: number; height: number }>>({});
+  const [view, setView]     = useState({ top: 0, width: 0, height: 0 });
+  const [findOpen, setFindOpen]   = useState(false);
+  const [query, setQuery]         = useState("");
+  const [matches, setMatches]     = useState<{ page: number; nth: number }[]>([]);
+  const [matchIndex, setMatchIndex] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const [layerTick, setLayerTick] = useState(0);
+  const layers       = useRef(new Map<number, HTMLElement>());
+  const pageTexts    = useRef(new Map<number, string>());
+  const findInput    = useRef<HTMLInputElement>(null);
+  /** Set when the next highlight pass should scroll to the current match. */
+  const revealMatch  = useRef(false);
 
   const sourceMeta: NoteSourceMeta | null = (() => {
     if (!note?.source_meta) return null;
@@ -94,7 +110,11 @@ export function PDFViewerPanel({ noteId, paneId }: PDFViewerPanelProps) {
   useEffect(() => {
     if (!note?.source_file) return;
     let cancelled = false;
-
+    let task: { destroy: () => Promise<void> } | null = null;
+    setPdfDoc(null);
+    setSizes({});
+    pageTexts.current.clear();
+    anchor.current = { page: 1, fraction: 0 };
 
     async function load() {
     setLoadState("loading");
@@ -121,14 +141,19 @@ if (import.meta.env.DEV) {
   const assetUrl = convertFileSrc(fullPath);
   loadingTask = pdfjs.getDocument({ url: assetUrl });
 }
+        task = loadingTask;
         const doc = await loadingTask.promise;
-        if (cancelled) { doc.cleanup(); return; }
+        if (cancelled) return;
+        const first = (await doc.getPage(1)).getViewport({ scale: 1 });
 
         const savedPage = await getSavedPdfPage(noteId);
-        if (cancelled) { doc.cleanup(); return; }
+        if (cancelled) return;
+        const start = savedPage ? Math.max(1, Math.min(doc.numPages, Math.round(savedPage))) : 1;
+        anchor.current = { page: start, fraction: 0 };
+        setSizes({ 0: { width: first.width, height: first.height } });
         setPdfDoc(doc);
         setPageCount(doc.numPages);
-        if (savedPage) setCurrentPage(Math.max(1, Math.min(doc.numPages, Math.round(savedPage))));
+        setCurrentPage(start);
         setLoadState("ready");
     } catch (err) {
         if (cancelled) return;
@@ -143,92 +168,150 @@ if (import.meta.env.DEV) {
     }
 
     load();
-    return () => { cancelled = true; };
+    // destroy() releases the document and its worker memory.
+    return () => { cancelled = true; task?.destroy().catch(() => {}); };
   }, [note?.source_file]);
 
-  // ── Render current page ─────────────────────────────────────────────────────
+  // ── Layout ──────────────────────────────────────────────────────────────────
+
+  // sizes[0] is page 1's size: the estimate for pages not yet drawn.
+  const base = sizes[0] ?? { width: 612, height: 792 };
+  const effectiveScale = fitWidth && view.width
+    ? Math.max(0.1, (view.width - 48) / base.width)
+    : scale;
+  const tops = useMemo(
+    () => pageTops(Array.from({ length: pageCount }, (_, i) => Math.floor((sizes[i + 1] ?? base).height * effectiveScale))),
+    [pageCount, sizes, base, effectiveScale]
+  );
+  const [firstDrawn, lastDrawn] = pageCount ? pagesToDraw(tops, view.top, view.height) : [1, 0];
+  const widest = Math.max(base.width, ...Object.values(sizes).map((s) => s.width)) * effectiveScale;
+
+  const scrollToAnchor = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el || el.clientHeight === 0) return;
+    const { page, fraction } = anchor.current;
+    const top = tops[page - 1] ?? 0;
+    el.scrollTop = Math.max(0, top - PAGE_GAP + fraction * ((tops[page] ?? top) - top));
+    setView((v) => ({ ...v, top: el.scrollTop }));
+  }, [tops]);
+
+  // Page sizes, zoom or tab visibility changed: stay on the same spot.
+  useLayoutEffect(() => {
+    if (loadState === "ready") scrollToAnchor();
+  }, [scrollToAnchor, loadState, isActiveTab]);
 
   useEffect(() => {
-    if (loadState !== "ready" || !pdfDoc || !canvasRef.current) return;
-    let cancelled = false;
+    const el = scrollRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (el.clientHeight) setView((v) => ({ ...v, width: el.clientWidth, height: el.clientHeight }));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [note?.id]);
 
-    async function render() {
-      if (!pdfDoc || !canvasRef.current) return;
+  function handleScroll() {
+    const el = scrollRef.current;
+    if (!el || el.clientHeight === 0 || loadState !== "ready") return;
+    const top = el.scrollTop;
+    setView((v) => ({ ...v, top }));
+    const atEnd = top + el.clientHeight >= el.scrollHeight - 2;
+    const page = atEnd && top > 0 ? pageCount : pageAt(tops, top + Math.min(el.clientHeight * 0.3, 200));
+    const reading = pageAt(tops, top + PAGE_GAP);
+    const height = (tops[reading] ?? 0) - (tops[reading - 1] ?? 0);
+    anchor.current = { page: reading, fraction: height ? Math.max(0, top + PAGE_GAP - tops[reading - 1]) / height : 0 };
+    setCurrentPage(page);
+  }
 
-      // Cancel any in-progress render
-      renderTaskRef.current?.cancel();
+  const onSize = useCallback((page: number, width: number, height: number) => {
+    setSizes((all) =>
+      all[page]?.width === width && all[page]?.height === height ? all : { ...all, [page]: { width, height } });
+  }, []);
 
-      let page: PDFPageProxy | null = null;
-      try {
-        page = await pdfDoc.getPage(currentPage);
-        if (cancelled) return;
-
-        const container = scrollRef.current;
-        const containerWidth = container?.clientWidth ?? 800;
-
-        // Compute effective scale
-        let effectiveScale = scale;
-        if (fitWidth) {
-          const viewport = page.getViewport({ scale: 1 });
-          effectiveScale = Math.max(0.1, (containerWidth - 48) / viewport.width);
-        }
-
-        const viewport = page.getViewport({ scale: effectiveScale });
-        const canvas   = canvasRef.current;
-        const ctx      = canvas.getContext("2d");
-        if (!ctx) return;
-
-        // Respect device pixel ratio for crisp rendering
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width  = Math.floor(viewport.width  * dpr);
-        canvas.height = Math.floor(viewport.height * dpr);
-        canvas.style.width  = `${Math.floor(viewport.width)}px`;
-        canvas.style.height = `${Math.floor(viewport.height)}px`;
-
-        ctx.scale(dpr, dpr);
-
-        const renderTask = page.render({ canvasContext: ctx, viewport, canvas: canvasRef.current! });
-        renderTaskRef.current = renderTask;
-
-        await renderTask.promise;
-        renderTaskRef.current = null;
-      } catch (err) {
-        // RenderingCancelledException is expected on rapid navigation — ignore it
-        const msg = String(err);
-        if (!msg.includes("cancelled") && !msg.includes("Rendering cancelled")) {
-          console.error("[PDFViewer] render error:", err);
-        }
-      } finally {
-        page?.cleanup();
-      }
-    }
-
-    render();
-    return () => { cancelled = true; renderTaskRef.current?.cancel(); };
-  }, [pdfDoc, currentPage, scale, fitWidth, loadState]);
-
-  // ── Cleanup on unmount ──────────────────────────────────────────────────────
-
-useEffect(() => {
-  return () => {
-    renderTaskRef.current?.cancel();
-    // cleanup() frees rendering resources; destroy() releases the document
-    // and allows the worker to GC its memory for this document
-    if (pdfDoc) {
-      pdfDoc.cleanup();
-    }
-  };
-}, [pdfDoc]);
+  const onText = useCallback((page: number, layer: HTMLElement | null) => {
+    if (layer) layers.current.set(page, layer); else layers.current.delete(page);
+    setLayerTick((t) => t + 1);
+  }, []);
 
   // ── Page navigation ─────────────────────────────────────────────────────────
 
   function goToPage(page: number) {
-    setCurrentPage(Math.max(1, Math.min(pageCount, page)));
-    scrollRef.current?.scrollTo({ top: 0 });
+    const target = Math.max(1, Math.min(pageCount, page));
+    anchor.current = { page: target, fraction: 0 };
+    setCurrentPage(target);
+    scrollToAnchor();
   }
 
   function prevPage() { goToPage(currentPage - 1); }
   function nextPage() { goToPage(currentPage + 1); }
+
+  // ── Find in document ────────────────────────────────────────────────────────
+
+  useEffect(() => {
+    let cancelled = false;
+    setMatches([]);
+    setMatchIndex(0);
+    if (!pdfDoc || !findOpen || squash(query).length < 2) { setSearching(false); return; }
+    const from = anchor.current.page;
+
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      const found: { page: number; nth: number }[] = [];
+      for (let p = 1; p <= pdfDoc.numPages && !cancelled; p++) {
+        let text = pageTexts.current.get(p);
+        if (text === undefined) {
+          try {
+            const content = await (await pdfDoc.getPage(p)).getTextContent();
+            text = squash(content.items.map((i) => ("str" in i ? i.str : "")).join(""));
+          } catch { text = ""; }
+          pageTexts.current.set(p, text);
+        }
+        findIn(text, query).forEach((_, nth) => found.push({ page: p, nth }));
+      }
+      if (cancelled) return;
+      // Start at the first match on or after the page being read.
+      const start = Math.max(0, found.findIndex((m) => m.page >= from));
+      revealMatch.current = found.length > 0;
+      setMatches(found);
+      setMatchIndex(start);
+      setSearching(false);
+      if (found.length) goToPage(found[start].page);
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [pdfDoc, query, findOpen]);
+
+  function stepMatch(by: number) {
+    if (!matches.length) return;
+    const next = (matchIndex + by + matches.length) % matches.length;
+    revealMatch.current = true;
+    setMatchIndex(next);
+    if (!layers.current.has(matches[next].page)) goToPage(matches[next].page);
+  }
+
+  useEffect(() => {
+    if (typeof Highlight === "undefined" || !CSS.highlights || !isActiveTab) return;
+    const all: Range[] = [];
+    let current: Range | undefined;
+    if (findOpen && matches.length) {
+      const target = matches[matchIndex];
+      for (const [page, layer] of layers.current) {
+        const ranges = matchRanges(layer, query);
+        if (page === target.page) current = ranges[target.nth];
+        all.push(...ranges);
+      }
+    }
+    CSS.highlights.set("pdf-match", new Highlight(...all));
+    CSS.highlights.set("pdf-match-current", new Highlight(...(current ? [current] : [])));
+    if (current && revealMatch.current && scrollRef.current) {
+      revealMatch.current = false;
+      const box = current.getBoundingClientRect();
+      const frame = scrollRef.current.getBoundingClientRect();
+      scrollRef.current.scrollBy({ top: box.top - frame.top - frame.height / 3 });
+    }
+    return () => { CSS.highlights.delete("pdf-match"); CSS.highlights.delete("pdf-match-current"); };
+  }, [matches, matchIndex, layerTick, findOpen, isActiveTab, query]);
+
+  function closeFind() { setFindOpen(false); setQuery(""); }
 
   useEffect(() => {
     if (loadState !== "ready") return;
@@ -241,18 +324,26 @@ useEffect(() => {
   function zoomOut() { setFitWidth(false); setScale((s) => Math.max(MIN_SCALE, s - SCALE_STEP)); }
   function resetZoom() { setFitWidth(true); }
 
-  // Keyboard: arrow keys for page navigation when viewer is focused
+  // Keyboard: left/right turn pages, up/down scroll, Ctrl+F finds.
   useEffect(() => {
     if (!isActiveTab) return;
     function handle(e: KeyboardEvent) {
-      const tag = (e.target as HTMLElement).tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
-      if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); nextPage(); }
-      if (e.key === "ArrowLeft"  || e.key === "ArrowUp")   { e.preventDefault(); prevPage(); }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setFindOpen(true);
+        setTimeout(() => findInput.current?.select(), 0);
+        return;
+      }
+      const el = e.target as HTMLElement;
+      if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable) return;
+      if (e.key === "ArrowRight") { e.preventDefault(); nextPage(); }
+      if (e.key === "ArrowLeft")  { e.preventDefault(); prevPage(); }
+      if (e.key === "ArrowDown")  { e.preventDefault(); scrollRef.current?.scrollBy({ top: 80 }); }
+      if (e.key === "ArrowUp")    { e.preventDefault(); scrollRef.current?.scrollBy({ top: -80 }); }
     }
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
-  }, [isActiveTab, currentPage, pageCount]);
+  }, [isActiveTab, currentPage, pageCount, tops]);
 
   if (!note) return null;
 
@@ -393,11 +484,35 @@ useEffect(() => {
         )}
       </div>
 
-      {/* ── Canvas area ── */}
+      {findOpen && (
+        <div className="flex items-center gap-2 px-3 h-9 shrink-0 border-b border-idemora-border bg-idemora-bg-header text-xs text-idemora-text-muted">
+          <input
+            ref={findInput}
+            autoFocus
+            value={query}
+            placeholder="Find in document"
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") { e.preventDefault(); stepMatch(e.shiftKey ? -1 : 1); }
+              if (e.key === "Escape") { e.preventDefault(); closeFind(); }
+            }}
+            className="w-56 h-6 px-2 rounded border border-idemora-border bg-idemora-bg-secondary text-idemora-text-normal outline-none focus:border-blue-500/50"
+          />
+          <span>
+            {searching ? "Searching…" : matches.length ? `${matchIndex + 1} of ${matches.length}` : squash(query).length >= 2 ? "No matches" : ""}
+          </span>
+          <button onClick={() => stepMatch(-1)} disabled={!matches.length} className="px-1 disabled:opacity-30">Previous</button>
+          <button onClick={() => stepMatch(1)} disabled={!matches.length} className="px-1 disabled:opacity-30">Next</button>
+          <button onClick={closeFind} className="ml-auto px-1">Close</button>
+        </div>
+      )}
+
+      {/* ── Pages ── */}
       <div
         ref={scrollRef}
+        onScroll={handleScroll}
         className="flex-1 overflow-auto bg-idemora-bg-secondary"
-        style={{ scrollbarGutter: "stable" }}
+        style={{ scrollbarGutter: "stable", overflowAnchor: "none" }}
       >
         {loadState === "loading" && (
           <div className="flex h-full items-center justify-center">
@@ -417,15 +532,22 @@ useEffect(() => {
           </div>
         )}
 
-        {loadState === "ready" && (
-        <div className="flex justify-center py-6 px-6 min-w-max">
-            <div
-            className="shadow-lg rounded-sm overflow-hidden bg-white"
-            style={{ display: "inline-block" }}
-            >
-            <canvas ref={canvasRef} />
-            </div>
-        </div>
+        {loadState === "ready" && pdfDoc && (
+          <div className="relative" style={{ height: tops[pageCount], minWidth: widest + 48 }}>
+            {Array.from({ length: Math.max(0, lastDrawn - firstDrawn + 1) }, (_, i) => firstDrawn + i).map((p) => (
+              <PdfPage
+                key={p}
+                doc={pdfDoc}
+                pageNumber={p}
+                scale={effectiveScale}
+                top={tops[p - 1]}
+                width={Math.floor((sizes[p] ?? base).width * effectiveScale)}
+                height={Math.floor((sizes[p] ?? base).height * effectiveScale)}
+                onSize={onSize}
+                onText={onText}
+              />
+            ))}
+          </div>
         )}
 
         {loadState === "idle" && (

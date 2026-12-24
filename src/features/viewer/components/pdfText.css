@@ -1,0 +1,21 @@
+/* The subset of pdfjs's text layer styles needed for selection. */
+.pdf-text {
+  position: absolute; inset: 0; overflow: clip; line-height: 1; transform-origin: 0 0;
+  text-align: initial; z-index: 1; forced-color-adjust: none;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.pdf-text :is(span, br) {
+  color: transparent; position: absolute; white-space: pre; cursor: text;
+  transform-origin: 0% 0%; user-select: text; -webkit-user-select: text;
+}
+.pdf-text > :not(.markedContent), .pdf-text .markedContent span:not(.markedContent) {
+  --font-height: 0; --scale-x: 1; --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.pdf-text .markedContent { display: contents; }
+.pdf-text ::selection { background: rgba(59, 130, 246, 0.35); color: transparent; }
+::highlight(pdf-match) { background-color: rgba(250, 204, 21, 0.45); }
+::highlight(pdf-match-current) { background-color: rgba(249, 115, 22, 0.7); }

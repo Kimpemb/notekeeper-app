@@ -26,6 +26,7 @@ import type { GoalStatusFilter }                from "@/features/goals/db/goalQu
 import type { LayerKey }                        from "@/features/calendar/db/calendarQueries";
 import { prosemirrorBodyToMarkdown }            from "@/lib/exporters/markdown";
 import { fingerprintDoc }                       from "@/features/ai/lib/tools/noteFidelity";
+import { getSavedPdfPage }                      from "@/features/notes/lib/positionMemory";
 import { formatPdfRead }                        from "@/features/importer/lib/pdfText";
 import { getDb }                                from "@/features/notes/db/client";
 import { pdfTarget, type PdfRef, type PdfTarget } from "@/features/ai/lib/tools/pdfRoute";
@@ -1014,6 +1015,10 @@ export async function findPdfTarget(
     const current = currentNote?.source_type === "pdf" ? { id: currentNote.id, title: currentNote.title } : null;
     const earlier = sessionMessages.filter((m) => m.role === "user").map((m) => m.content);
     const target = pdfTarget(query, pdfs, current, earlier);
+    // "this page" means the one open in the viewer.
+    if (target && current && target.page === null && /\bthis page\b/i.test(query)) {
+      target.page = await getSavedPdfPage(current.id).then((p) => (p ? Math.round(p) : null));
+    }
     console.log(`[findPdfTarget] ${pdfs.length} PDFs, matched: ${target?.candidates.map((c) => c.title).join(" | ") ?? "none"}`);
     return target;
   } catch (err) {
