@@ -8,6 +8,8 @@ type PDFDocumentProxy = import("pdfjs-dist").PDFDocumentProxy;
 interface Props {
   doc: PDFDocumentProxy;
   pageNumber: number;
+  /** How long to wait before drawing: pages on screen go first. */
+  delay: number;
   scale: number;
   top: number;
   width: number;
@@ -17,9 +19,12 @@ interface Props {
   onText: (page: number, layer: HTMLElement | null) => void;
 }
 
-export const PdfPage = memo(function PdfPage({ doc, pageNumber, scale, top, width, height, onSize, onText }: Props) {
+export const PdfPage = memo(function PdfPage({ doc, pageNumber, delay, scale, top, width, height, onSize, onText }: Props) {
   const pictureRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
+  // Read once per draw: a page moving on or off screen must not redraw it.
+  const delayRef = useRef(delay);
+  delayRef.current = delay;
 
   useEffect(() => {
     let cancelled = false;
@@ -58,12 +63,12 @@ export const PdfPage = memo(function PdfPage({ doc, pageNumber, scale, top, widt
       if (!cancelled) onText(pageNumber, text);
     }
 
-    // Pages flicked past during a fast scroll are never drawn.
+    // Neighbouring pages wait their turn, and are skipped if flicked past.
     const wait = setTimeout(() => {
       draw().catch((err) => {
         if (!cancelled) console.error(`[PDFViewer] page ${pageNumber} failed:`, err);
       });
-    }, 80);
+    }, delayRef.current);
     return () => {
       cancelled = true;
       clearTimeout(wait);

@@ -88,6 +88,8 @@ export function PDFViewerPanel({ noteId, paneId }: PDFViewerPanelProps) {
   const [view, setView]     = useState({ top: 0, width: 0, height: 0 });
   const scrollFrame = useRef(0);
   const findOpenRef = useRef(false);
+  /** The page searching starts from: where the reader was, not where the last jump landed. */
+  const findFrom = useRef<number | null>(null);
   const [findOpen, setFindOpen]   = useState(false);
   const [query, setQuery]         = useState("");
   const [matches, setMatches]     = useState<{ page: number; nth: number }[]>([]);
@@ -272,8 +274,10 @@ if (import.meta.env.DEV) {
     let cancelled = false;
     setMatches([]);
     setMatchIndex(0);
+    // Cleared or closed: the next search starts from wherever the reader is then.
+    if (!findOpen || squash(query).length < 2) findFrom.current = null;
     if (!pdfDoc || !findOpen || squash(query).length < 2) { setSearching(false); return; }
-    const from = anchor.current.page;
+    const from = (findFrom.current ??= anchor.current.page);
 
     const timer = setTimeout(async () => {
       setSearching(true);
@@ -561,6 +565,7 @@ if (import.meta.env.DEV) {
                 key={p}
                 doc={pdfDoc}
                 pageNumber={p}
+                delay={p >= pageAt(tops, view.top) && p <= pageAt(tops, view.top + view.height) ? 0 : 60}
                 scale={effectiveScale}
                 top={tops[p - 1]}
                 width={Math.floor((sizes[p] ?? base).width * effectiveScale)}

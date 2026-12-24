@@ -2,7 +2,7 @@
 
 export const PAGE_GAP = 16;
 /** Pages drawn on each side of the visible ones. */
-const OVERSCAN = 1;
+const OVERSCAN = 3;
 
 /** Top of each page, plus one final entry for the total height. */
 export function pageTops(heights: number[]): number[] {
