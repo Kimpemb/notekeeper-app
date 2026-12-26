@@ -28,6 +28,8 @@ import { prosemirrorBodyToMarkdown }            from "@/lib/exporters/markdown";
 import { fingerprintDoc }                       from "@/features/ai/lib/tools/noteFidelity";
 import { getSavedPdfPage }                      from "@/features/notes/lib/positionMemory";
 import { getViewingPage }                       from "@/features/viewer/lib/viewingPage";
+import { pdfHint }                              from "@/features/ai/lib/tools/pdfRoute";
+import { noteTarget, narrow, noteHint, describeNotes, type TreeNote } from "@/features/ai/lib/tools/noteRoute";
 import { formatPdfRead }                        from "@/features/importer/lib/pdfText";
 import { getDb }                                from "@/features/notes/db/client";
 import { pdfTarget, type PdfRef, type PdfTarget } from "@/features/ai/lib/tools/pdfRoute";
@@ -238,6 +240,14 @@ async function readPdfContent(note: Note, fromPage?: number): Promise<string> {
   return formatPdfRead(await getPdfPages(note.id), meta, fromPage);
 }
 
+async function readSubnotes(noteId: string): Promise<{ id: string; title: string }[]> {
+  try {
+    return (await readNoteTree()).filter((n) => n.parent_id === noteId).map(({ id, title }) => ({ id, title }));
+  } catch {
+    return [];
+  }
+}
+
 async function noteToReadShape(note: Note, fromPage?: number) {
   const renderedContent = prosemirrorBodyToMarkdown(note.content ?? "");
   const content = renderedContent.trim()
@@ -247,6 +257,7 @@ async function noteToReadShape(note: Note, fromPage?: number) {
     : await getNoteBlocksText(note.id);
 
   return {
+    subnotes: await readSubnotes(note.id),
     id:          note.id,
     title:       note.title,
     content,
@@ -295,7 +306,7 @@ export async function executeGetNote(input: {
   title?: string;
   id?:    string;
   from_page?: number;
-}): Promise<ReadToolResult> {
+}, currentNoteId: string | null = null): Promise<ReadToolResult> {
   try {
     // ID takes precedence
     if (input.id) {
@@ -314,10 +325,21 @@ export async function executeGetNote(input: {
   // Try exact match first (case-insensitive) before FTS
   const { getDb } = await import("@/features/notes/db/client");
   const db = await getDb();
-  const exact = await db.select<{ id: string }[]>(
-    `SELECT id FROM notes WHERE LOWER(title) = LOWER($1) AND deleted_at IS NULL AND ${notCopySql("id")} LIMIT 1`,
+  let exact = await db.select<{ id: string }[]>(
+    `SELECT id FROM notes WHERE LOWER(title) = LOWER($1) AND deleted_at IS NULL AND ${notCopySql("id")}`,
     [input.title]
   );
+  if (exact.length > 1) {
+    // Same title in several places: use the open note to choose, else ask.
+    const tree = await readNoteTree();
+    const same = tree.filter((n) => exact.some((e) => e.id === n.id));
+    const near = narrow("", same, tree, currentNoteId);
+    if (near.length > 1) {
+      const matches = describeNotes(near, tree);
+      return { success: true, data: { ambiguous: true, matches, instruction: "Several notes have this title. List them with their location and ask which one. Do not pick." } };
+    }
+    if (near.length === 1) exact = near;
+  }
   const topId = exact[0]?.id ?? (await searchNotes(input.title, 5))[0]?.id;
   if (!topId) {
     return { success: false, error: `No note found matching title "${input.title}".` };
@@ -999,6 +1021,39 @@ export async function classifyActionIntent(
     return fallback;
   }
 }
+// ─── Which note is meant ──────────────────────────────────────────────────────
+
+/** Every note the AI may see, as a tree. */
+async function readNoteTree(): Promise<TreeNote[]> {
+  const db = await getDb();
+  return db.select<TreeNote[]>(
+    `SELECT id, title, parent_id FROM notes
+     WHERE deleted_at IS NULL AND COALESCE(rag_excluded, 0) = 0 AND ${notCopySql("notes.id")}
+     ORDER BY sort_order ASC, created_at ASC`
+  );
+}
+
+/**
+ * Instructions for a question about a particular PDF or folder note, or null
+ * for normal routing. Such questions go to the reading tools.
+ */
+export async function findReadTarget(
+  query: string,
+  currentNote: Note | null | undefined,
+  sessionMessages: { role: string; content: string }[] = [],
+): Promise<string | null> {
+  const pdf = await findPdfTarget(query, currentNote, sessionMessages);
+  if (pdf) return pdfHint(pdf);
+  try {
+    const target = noteTarget(query, await readNoteTree(), currentNote?.id ?? null);
+    console.log(`[findReadTarget] ${target ? target.matches.map((m) => `${m.path} / ${m.title}`).join(" | ") : "no note target"}`);
+    return target ? noteHint(target) : null;
+  } catch (err) {
+    console.warn("[findReadTarget] skipped:", err);
+    return null;
+  }
+}
+
 // ─── PDFs ─────────────────────────────────────────────────────────────────────
 
 /** Whether this question is about a PDF, and which. Never throws: on failure, normal routing applies. */

@@ -1972,7 +1972,7 @@ import {
   executeGetThoughtNodes,
   executeOpenNote,
   classifyActionIntent,
-  findPdfTarget,
+  findReadTarget,
   executeSearchPdf,
   executeGetPdfOutline,
   resolveActiveThoughtGraphId,
@@ -1987,8 +1987,7 @@ import { getNoteById } from "@/features/notes/db/queries";
 import { getEventsForDateRange } from "@/features/calendar/db/calendarQueries";
 import { getGoal } from "@/features/goals/db/goalQueries";
 
-export { classifyActionIntent, findPdfTarget };
-import { pdfHint } from "@/features/ai/lib/tools/pdfRoute";
+export { classifyActionIntent, findReadTarget };
 
 const MAX_TOOL_ITERATIONS = 10;
 
@@ -2151,13 +2150,13 @@ export async function streamChatWithTools(
   // Local date/time + weekday + tz — not UTC-only. The scheduler needs to know
   // whether "today" still has usable hours left (e.g. it's 11pm vs 9am), and
   // getting the weekday right matters for anything phrased relative to "today"/"tomorrow".
-  const pdf = await findPdfTarget(query, currentNote, sessionMessages);
+  const readHint = await findReadTarget(query, currentNote, sessionMessages);
   const now = new Date();
   const localDate = now.toLocaleDateString("en-CA"); // YYYY-MM-DD, local
   const localTime = now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
   const weekday = now.toLocaleDateString("en-US", { weekday: "long" });
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const systemPrompt = `Today is ${weekday}, ${localDate}, current local time ${localTime} (${tz}).\n\n${TOOLS_SYSTEM_PROMPT}${pdf ? `\n\n${pdfHint(pdf)}` : ""}`;
+const systemPrompt = `Today is ${weekday}, ${localDate}, current local time ${localTime} (${tz}).\n\n${TOOLS_SYSTEM_PROMPT}${readHint ? `\n\n${readHint}` : ""}`;
   let pdfReads = 0;
 
   let iterations = 0;
@@ -2650,7 +2649,7 @@ async function executeReadTool(
 ): Promise<import("@/features/ai/lib/tools/readTools").ReadToolResult> {
   switch (toolName) {
     case "getNote":
-      return executeGetNote(toolInput as { title?: string; id?: string });
+      return executeGetNote(toolInput as { title?: string; id?: string }, currentNote?.id ?? null);
 
     case "searchNotes":
       return executeSearchNotes(toolInput as { query: string; limit?: number });

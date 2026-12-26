@@ -9,7 +9,7 @@ import {
   streamChatWithNotes,
   streamChatWithTools,
   classifyActionIntent,
-  findPdfTarget,
+  findReadTarget,
   runPipeline,
   runThoughtExtractionPass,
   type PipelineResult,
@@ -1005,9 +1005,9 @@ useEffect(() => {
       // excludes the user message + assistant placeholder just added above,
       // so the classifier sees exactly the history those calls will see.
       const classifierSessionMessages = useChatSessionStore.getState().getSessionByNoteId(noteId).messages.slice(0, -2);
-      // Questions about a PDF need the reading tools, so they skip the classifier call.
-      const pdfQuestion = !!(await findPdfTarget(q, currentNote, classifierSessionMessages));
-      const { intent, confidence } = pdfQuestion
+      // Questions about a particular PDF or folder note need the reading tools, so they skip the classifier call.
+      const readQuestion = !!(await findReadTarget(q, currentNote, classifierSessionMessages));
+      const { intent, confidence } = readQuestion
         ? { intent: "action" as const, confidence: 1 }
         : await classifyActionIntent(q, classifierSessionMessages);
       console.log("[classifyActionIntent]", { intent, confidence, isActionMode: intent === "action" && confidence >= 0.85 });
@@ -1317,7 +1317,7 @@ const handleRetry = useCallback(async (userMessageId?: string, userMessageConten
     // Pass the same history slice used below for streamChatWithTools/
     // streamChatWithNotes — everything before the retried user message.
     const earlierMessages = currentMessages.slice(0, targetUserIndex);
-    let isActionMode = !!(await findPdfTarget(targetContent, currentNote, earlierMessages));
+    let isActionMode = !!(await findReadTarget(targetContent, currentNote, earlierMessages));
     if (!isActionMode) {
       const { intent, confidence } = await classifyActionIntent(targetContent, earlierMessages);
       isActionMode = intent === "action" && confidence >= 0.85;
