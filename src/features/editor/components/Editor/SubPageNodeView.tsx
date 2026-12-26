@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { NodeViewWrapper } from "@tiptap/react";
+import { createPortal } from "react-dom";
+import { ShareDialog } from "@/features/sharing/components/ShareDialog";
 import type { NodeViewProps } from "@tiptap/react";
 import { createNote as dbCreateNote } from "@/features/notes/db/queries";
 import { wasSubPageJustInserted } from "@/features/editor/components/Editor/subPageFresh";
@@ -23,7 +25,7 @@ interface DeleteSubpageDetail {
   deleteNode: () => void;
 }
 
-export function SubPageNodeView({ node, updateAttributes, deleteNode, editor }: NodeViewProps) {
+export function SubPageNodeView({ node, updateAttributes, deleteNode, editor, getPos }: NodeViewProps) {
   const { noteId, title, mode } = node.attrs as {
     noteId: string | null;
     title: string;
@@ -33,7 +35,10 @@ export function SubPageNodeView({ node, updateAttributes, deleteNode, editor }: 
   const storage = (editor.storage as unknown as Record<string, unknown>)["subPage"] as
     SubPageStorage | undefined;
 
-  const [inputValue, setInputValue] = useState(title);
+  // A default name shows faded, as a placeholder: typing replaces it, and
+  // leaving the field empty keeps it (commit falls back to it).
+  const [inputValue, setInputValue] = useState(/^Untitled-\d+$/.test(title) ? "" : title);
+  const openedAt = useRef(Date.now());
   const inputRef      = useRef<HTMLInputElement>(null);
   const committedRef  = useRef(false);
 
@@ -67,9 +72,12 @@ export function SubPageNodeView({ node, updateAttributes, deleteNode, editor }: 
       void commit(title);
       return;
     }
-    const el = inputRef.current;
-    if (!el) return;
-    setTimeout(() => { el.focus(); el.select(); }, 30);
+    // The editor takes focus back a moment after inserting, so ask more than once.
+    const timers = [30, 120, 250].map((ms) => setTimeout(() => {
+      const el = inputRef.current;
+      if (el && !committedRef.current && document.activeElement !== el) { el.focus(); el.select(); }
+    }, ms));
+    return () => timers.forEach(clearTimeout);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Listen for block menu delete requests targeting this node ─────────────
@@ -107,6 +115,17 @@ export function SubPageNodeView({ node, updateAttributes, deleteNode, editor }: 
     }
     window.addEventListener("idemora:move-subpage", handleMoveRequest);
     return () => window.removeEventListener("idemora:move-subpage", handleMoveRequest);
+  }, [noteId]);
+
+  // ── Share, from the drag handle menu ──────────────────────────────────────
+  const [shareOpen, setShareOpen] = useState(false);
+  useEffect(() => {
+    function handleShareRequest(e: Event) {
+      const { noteId: targetId } = (e as CustomEvent<{ noteId: string | null }>).detail;
+      if (noteId && targetId === noteId) setShareOpen(true);
+    }
+    window.addEventListener("idemora:share-subpage", handleShareRequest);
+    return () => window.removeEventListener("idemora:share-subpage", handleShareRequest);
   }, [noteId]);
 
   // ── Confirm dialog handlers ───────────────────────────────────────────────
@@ -160,7 +179,14 @@ export function SubPageNodeView({ node, updateAttributes, deleteNode, editor }: 
 
  
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter")  { e.preventDefault(); commit(inputValue); }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      // Name it, then carry on writing on the line below.
+      void commit(inputValue).then(() => {
+        const pos = getPos();
+        if (typeof pos === "number") editor.commands.focus(pos + node.nodeSize + 1);
+      });
+    }
     if (e.key === "Escape") { e.preventDefault(); cancel(); }
   }
 
@@ -216,9 +242,13 @@ export function SubPageNodeView({ node, updateAttributes, deleteNode, editor }: 
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleKeyDown}
-            onBlur={() => commit(inputValue)}
+            onBlur={() => {
+              // Focus stolen right after inserting is not the person leaving.
+              if (Date.now() - openedAt.current < 400) { setTimeout(() => inputRef.current?.focus(), 0); return; }
+              void commit(inputValue);
+            }}
             onClick={(e) => e.stopPropagation()}
-            placeholder="Untitled"
+            placeholder={title}
             className="flex-1 bg-transparent outline-none border-none text-base text-idemora-text-normal placeholder-idemora-text-faint caret-idemora-text-normal"
           />
         </div>
@@ -261,6 +291,12 @@ export function SubPageNodeView({ node, updateAttributes, deleteNode, editor }: 
         onConfirm={handleConfirmDelete}
         onCancel={handleCancelDelete}
       />
+
+      {/* Portalled so the editor never sees the dialog's clicks and keys. */}
+      {noteId && shareOpen && createPortal(
+        <ShareDialog noteId={noteId} onClose={() => setShareOpen(false)} />,
+        document.body
+      )}
 
       {/* Move modal — allows moving this subpage to a different parent */}
       {noteId && moveOpen && (

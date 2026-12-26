@@ -38,6 +38,8 @@ interface MenuItem {
   icon:          string;
   danger?:       boolean;
   separator?:    boolean;
+  /** Shown only on this kind of block. */
+  onlyFor?:      string;
   hasSubmenu?:   boolean;
   submenuItems?: SubMenuItem[];
   action:        (editor: Editor, nodePos: number, dom: HTMLElement) => void;
@@ -181,6 +183,21 @@ const MENU_ITEMS: MenuItem[] = [
       }
       navigator.clipboard.writeText(blockId).catch(() => {});
       showToast("Block ID copied — type (( to embed it");
+    },
+  },
+  {
+    label: "Share",
+    onlyFor: "subPage",
+    icon: `<svg width="13" height="13" viewBox="0 0 13 13" fill="none">
+      <circle cx="3" cy="6.5" r="1.7" stroke="currentColor" stroke-width="1.2"/>
+      <circle cx="10" cy="2.7" r="1.7" stroke="currentColor" stroke-width="1.2"/>
+      <circle cx="10" cy="10.3" r="1.7" stroke="currentColor" stroke-width="1.2"/>
+      <path d="M4.5 5.7l4-2.2M4.5 7.3l4 2.2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+    </svg>`,
+    action: (editor, nodePos) => {
+      const noteId = editor.state.doc.nodeAt(nodePos)?.attrs.noteId as string | null | undefined;
+      if (!noteId) return;
+      window.dispatchEvent(new CustomEvent("idemora:share-subpage", { detail: { noteId } }));
     },
   },
   {
@@ -507,6 +524,7 @@ export function useBlockMenu({
     let activeSubmenuBtn: HTMLElement | null = null;
 
     for (const item of MENU_ITEMS) {
+      if (item.onlyFor && editor.state.doc.nodeAt(nodePos)?.type.name !== item.onlyFor) continue;
       if (item.separator) {
         const sep = document.createElement("div");
         sep.style.cssText = "height:1px;background:var(--idemora-border);margin:3px 0;";
